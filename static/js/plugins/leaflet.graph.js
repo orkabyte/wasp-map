@@ -42,10 +42,12 @@ export default void (function (factory) {
 		var ne = bounds.getNorthEast()
 
 		// leaflet lat = rsY, lng = rsX; chunk = rsCoord >> 6 (÷ 64)
-		var minCX = Math.floor(sw.lng / 64)
-		var maxCX = Math.floor(ne.lng / 64)
-		var minCY = Math.floor(sw.lat / 64)
-		var maxCY = Math.floor(ne.lat / 64)
+		// One chunk more on every side: an edge that crosses a chunk border is drawn
+		// by one of its two chunks, which may be the one just outside the view.
+		var minCX = Math.floor(sw.lng / 64) - 1
+		var maxCX = Math.floor(ne.lng / 64) + 1
+		var minCY = Math.floor(sw.lat / 64) - 1
+		var maxCY = Math.floor(ne.lat / 64) + 1
 
 		// Clamp to valid chunk range
 		minCX = Math.max(minCX, 15)
@@ -205,17 +207,29 @@ export default void (function (factory) {
 			var nodes = data.nodes
 			var edges = data.edges
 
-			// Draw edges
-			if (edges && edges.length > 0) {
-				var edgeSegments = new Array(edges.length)
+			// Draw edges. "links" are the edges to nodes of other chunks, as
+			// [node index, x, y]. Both chunks list such an edge, so it is drawn only
+			// from the end that comes first, top to bottom then left to right.
+			var links = data.links || []
+			var edgeSegments = []
+			if (edges) {
 				for (var j = 0; j < edges.length; j++) {
 					var a = edges[j][0]
 					var b = edges[j][1]
-					edgeSegments[j] = [
+					edgeSegments.push([
 						v2GlobalToLatLng(nodes[a][0], nodes[a][1]),
 						v2GlobalToLatLng(nodes[b][0], nodes[b][1])
-					]
+					])
 				}
+			}
+			for (var l = 0; l < links.length; l++) {
+				var from = nodes[links[l][0]]
+				var toX = links[l][1]
+				var toY = links[l][2]
+				if (from[1] > toY || (from[1] === toY && from[0] > toX)) continue
+				edgeSegments.push([v2GlobalToLatLng(from[0], from[1]), v2GlobalToLatLng(toX, toY)])
+			}
+			if (edgeSegments.length > 0) {
 				L.polyline(edgeSegments, {
 					color: "#ffff00",
 					weight: 1,
