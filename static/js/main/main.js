@@ -125,6 +125,22 @@ void (function (global) {
 
 	let objects = L.layerGroup([objectTiles, objectPins])
 
+	// The walkable space of the game: white can be walked on, black cannot, grey is an
+	// object and red is a door. It is laid over the map and only darkens it. The look
+	// is set here and not in a stylesheet, so it never depends on a cached one.
+	let collision = L.tileLayer.main(`tiles/collision/{zoom}/{plane}/{x}-{y}.png${tileStamp}`, {
+		minZoom: -4,
+		maxNativeZoom: 2,
+		maxZoom: 8,
+		opacity: 0.65,
+		errorTileUrl: "layers/alpha_pixel.png"
+	})
+	collision.on("add", () => {
+		let style = collision.getContainer().style
+		style.mixBlendMode = "multiply"
+		style.imageRendering = "pixelated"
+	})
+
 	let grid = L.grid({
 		bounds: [
 			[0, 0],
@@ -157,6 +173,11 @@ void (function (global) {
 				layer: grid,
 				default: true,
 				icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="1" x2="6" y2="17"/><line x1="12" y1="1" x2="12" y2="17"/><line x1="1" y1="6" x2="17" y2="6"/><line x1="1" y1="12" x2="17" y2="12"/></svg>'
+			},
+			{
+				name: "collision",
+				layer: collision,
+				icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="14" height="14"/><line x1="2" y1="7" x2="16" y2="7"/><line x1="2" y1="12" x2="16" y2="12"/><line x1="9" y1="2" x2="9" y2="7"/><line x1="6" y1="7" x2="6" y2="12"/><line x1="12" y1="7" x2="12" y2="12"/><line x1="9" y1="12" x2="9" y2="16"/></svg>'
 			},
 			{
 				name: "WaspWeb Graph",
