@@ -1,11 +1,23 @@
 [build]
   publish = "static"
-  command = "curl -fsSL https://bun.sh/install | bash && export PATH=\"$HOME/.bun/bin:$PATH\" && cd static/layers-osrs && bun install && bun start"
+  command = "curl -fsSL https://bun.sh/install | bash && export PATH=\"$HOME/.bun/bin:$PATH\" && bun install && bun scripts/build-tiles.ts"
 
 [build.environment]
   NODE_VERSION = "20"
 
 [[headers]]
-  for = "/layers-osrs/map/*"
+  for = "/tiles/map/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/tiles/collision/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# The old address of the map tiles. A browser that still runs a cached copy of the
+# scripts asks for it for a few hours after a deploy.
+[[redirects]]
+  from = "/layers-osrs/map/*"
+  to = "/tiles/map/:splat"
+  status = 200

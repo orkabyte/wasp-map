@@ -16,6 +16,13 @@ import "../plugins/leaflet.graph.js"
 import "../plugins/leaflet.maplabels.js"
 import "../plugins/leaflet.locationSearch.js"
 
+// The game cache the tiles were made from. It is part of every tile URL, so a browser
+// that kept the old tiles asks for the new ones after the map data is refreshed.
+const mapData = await fetch("tiles/version.json")
+	.then((response) => (response.ok ? response.json() : {}))
+	.catch(() => ({}))
+const tileStamp = mapData.cache ? `?v=${mapData.cache}` : ""
+
 void (function (global) {
 	let runescape_map = (global.runescape_map = L.gameMap("map", {
 		maxBounds: [
@@ -83,6 +90,7 @@ void (function (global) {
 		onAdd: function () {
 			let container = L.DomUtil.create("div", "leaflet-control-credits")
 			container.innerHTML = "Credits to Torwent"
+			if (mapData.cache) container.title = `Map data: game cache ${mapData.cache}`
 			L.DomEvent.disableClickPropagation(container)
 			return container
 		}
@@ -93,7 +101,7 @@ void (function (global) {
 	L.control.credits().addTo(runescape_map)
 
 	L.tileLayer
-		.main("layers-osrs/map/{zoom}/{plane}/{x}-{y}.png", {
+		.main(`tiles/map/{zoom}/{plane}/{x}-{y}.png${tileStamp}`, {
 			minZoom: -4,
 			maxNativeZoom: 4,
 			maxZoom: 8

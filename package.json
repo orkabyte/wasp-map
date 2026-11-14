@@ -5,7 +5,8 @@
 		"test": "bun test",
 		"dev": "bun run --watch src/main.ts",
 		"build": "bun build src/main.ts --outdir build",
-		"start": "NODE_ENV=production bun src/main.ts"
+		"start": "NODE_ENV=production bun src/main.ts",
+		"tiles": "bun scripts/build-tiles.ts"
 	},
 	"type": "module",
 	"devDependencies": {

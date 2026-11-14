@@ -2,3 +2,7 @@
 /layers_osrs/*
 /build/*
 /node_modules/*
+
+# zoom levels built by scripts/build-tiles.ts (level 2 is committed)
+/static/tiles/*/*
+!/static/tiles/*/2
