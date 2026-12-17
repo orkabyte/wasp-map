@@ -1,6 +1,6 @@
 # WaspScripts Web Map
 
-An interactive Old School RuneScape (OSRS) map built on Leaflet.js. Hosted at **[map.orkabase.com](https://map.orkabase.com/)**.
+An interactive Old School RuneScape (OSRS) map built on Leaflet.js. Hosted at **[map.orkascripts.com](https://map.orkascripts.com/)**.
 
 ## Features
 
@@ -24,58 +24,38 @@ An interactive Old School RuneScape (OSRS) map built on Leaflet.js. Hosted at **
 
 Install [bun](https://bun.sh/docs/installation) if you don't have it yet.
 
-Clone the repo and set up the submodule, dependencies, and map tiles:
+Clone the repo, install dependencies, and start the dev server:
 
 ```bash
-git submodule update --init --recursive
 bun install
-bun run tiles
-```
-
-The submodule only holds the painted object tiles of the objects layer. `bun run tiles` builds the zoom levels of the map and collision layers, see [Map data](#map-data).
-
-Then start the dev server:
-
-```bash
 bun dev
 ```
 
-Visit http://localhost:3000/ and the map should be running.
+Visit http://localhost:3000/ and the map loads its tiles and game data straight from `https://map-data.orkascripts.com/`.
+
+To preview locally generated tiles and walker graphs placed under `static/tiles/` and `static/data_osrs/graphs/`, open http://localhost:3000/?data=local.
 
 ## Hosting
 
-Same steps as above. For production you may want to use:
+The frontend app shell (`static/index.html`, `js/`, `css/`, `images/`, `layers/`, `sprites/`) is built into `dist/` via `bun run build:web` and deployed to **Cloudflare Workers Static Assets** (`wrangler.jsonc`) on `map.orkascripts.com` automatically on pushes to `main`.
 
-```bash
-bun install --production
-NODE_ENV=production bun start
-```
-
-### Coolify
-
-Settings for hosting on Coolify:
-
-- **Build pack:** Nixpacks
-- **Install command:** `bun install --production`
-- **Build command:** `echo hello world` (workaround for a Coolify bug)
-- **Start command:** `bun scripts/build-tiles.ts && NODE_ENV=production bun src/main.ts`
-- **Port:** 3000
+Bulk map tiles (`tiles/map/`, `tiles/collision/`, `tiles/version.json`), painted object tiles (`layers-osrs/locations/`), and game data (`data_osrs/`) are served from Cloudflare R2 at `https://map-data.orkascripts.com/` behind Cloudflare's edge cache.
 
 ## Map data
 
-The map follows the game. Three sets of files are replaced together when the game map changes:
+The map follows the game. Three sets of files in R2 are replaced together when the game map changes:
 
 | Files | What they are |
 | --- | --- |
-| `static/tiles/map/2/<plane>/<x>-<y>.png` | The map, one 256 px picture per chunk of 64x64 tiles |
-| `static/tiles/collision/2/<plane>/<x>-<y>.png` | The collision map in the same layout: white is walkable, black is not, grey is an object, red is a door |
-| `static/data_osrs/graphs/<plane>/<x>-<y>.json` and `index.json` | The walker graph, made from the collision map |
+| `tiles/map/<zoom>/<plane>/<x>-<y>.png` | The map tiles (zoom -4 to 4; level 2 is one 256 px picture per chunk of 64x64 tiles) |
+| `tiles/collision/<zoom>/<plane>/<x>-<y>.png` | The collision map (zoom -4 to 2): white is walkable, black is not, grey is an object, red is a door |
+| `data_osrs/graphs/<plane>/<x>-<y>.json` and `index.json` | The walker graph, made from the collision map |
 
-`static/tiles/version.json` names the game cache the pictures come from. The site adds it to every tile URL, so browsers fetch the new tiles after a change. Hover the credits to read it.
+`tiles/version.json` names the game cache the pictures and walker graph come from. The site appends `?v=<cache>` to every tile and graph URL, so browsers and the CDN fetch the new files immediately after a refresh. Hover the credits to read it.
 
 ### Tiles
 
-The chunk pictures are zoom level 2. `bun run tiles` (`scripts/build-tiles.ts`) builds the other levels next to them: 3 and 4 for the map by doubling, 1 down to -4 for both layers by shrinking. The built levels are not committed. Rerun it after the pictures change.
+Zoom level 2 holds the native chunk pictures. `bun run tiles` (`scripts/build-tiles.ts`) can build the other levels locally next to them (3 and 4 for the map by doubling, 1 down to -4 for both layers by shrinking) when testing with `?data=local`.
 
 ### Graph files
 

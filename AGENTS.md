@@ -4,36 +4,35 @@ Guidance for coding agents working in this repository.
 
 ## Project Overview
 
-WaspScripts Web Map: an interactive Old School RuneScape (OSRS) map built on Leaflet.js with a minimal Hono/Bun backend. Forked from mejrs/mejrs.github.io. Hosted at map.orkabase.com.
+WaspScripts Web Map: an interactive Old School RuneScape (OSRS) map built on Leaflet.js with a minimal Hono/Bun dev server and Cloudflare Workers Static Assets + R2 hosting. Forked from mejrs/mejrs.github.io. Hosted at map.orkascripts.com.
 
 ## Commands
 
 ```bash
-# First-time setup: dependencies and map tiles
-git submodule update --init --recursive
+# Install dependencies
 bun install
-bun run tiles
 
-# Development server (localhost:3000, hot-reload)
+# Development server (localhost:3000, hot-reload; loads data from map-data.orkascripts.com)
+# Open http://localhost:3000/?data=local to read local static/tiles/ and static/data_osrs/graphs/
 bun dev
 
-# Production server
-bun start
+# Build the frontend app shell into dist/ for Cloudflare Workers Static Assets
+bun run build:web
 
-# Rebuild the map tiles (after the chunk pictures in static/tiles/*/2 change)
+# Deploy the frontend app shell to Cloudflare Workers
+bunx wrangler deploy
+
+# Rebuild map zoom tiles locally (only needed for ?data=local testing)
 bun run tiles
 
-# Rebuild the object pins (after the object data in static/data_osrs changes)
+# Rebuild object pins locally (after object data in static/data_osrs changes)
 bun scripts/generate-object-pins.ts
 
-# Bundle the server into build/ (not needed for the deploy)
-bun run build
-
-# Formatting: only the files you changed, never the generated data
+# Formatting: only the files you changed, never generated data
 bunx prettier --write <files>
 ```
 
-There are no tests. The submodule is large and only holds the painted object tiles of the objects layer.
+There are no tests.
 
 ## Architecture
 
@@ -44,19 +43,19 @@ There are no tests. The submodule is large and only holds the painted object til
 - **Entry point:** `static/index.html` loads `static/js/main/main.js`, which creates the map, its controls and the layer toggles
 - **Core map engine:** `static/js/layers.js` (about 2,400 lines) extends Leaflet with `L.GameMap`, `L.TileLayer.Main`, `L.Grid`, `L.Heatmap`, `L.DynamicIcons`, `L.Teleports`, `L.CrowdSourceMovement`, `L.Varbit`. `static/js/leaflet.js` is the Leaflet library itself
 - **Plugins:** `static/js/plugins/`, each a self-contained ES6 module extending Leaflet (fullscreen, zoom, plane switching, position display, NPC/object search, URL state sync, rectangle tool, walker graph, etc.)
-- **Game data:** `static/data_osrs/` holds large JSON files (NPCs, teleports, transports, locations) plus about 100k individual data files in subdirectories
+- **Game data:** bulk tiles (`tiles/map/`, `tiles/collision/`, `tiles/version.json`), painted object tiles (`layers-osrs/locations/`), and game data (`data_osrs/`) are hosted in Cloudflare R2 behind `https://map-data.orkascripts.com/`
 
 **Layers:** the toggles at the bottom right are `objects`, `npcs`, `grid` (on by default), `collision` and `WaspWeb Graph`. The same names are the values of the `layer` URL parameter.
 
-**Map tiles** are built by `scripts/build-tiles.ts` from the chunk pictures in `static/tiles/<layer>/2/` (layers `map` and `collision`, zoom level 2, committed). The other zoom levels are generated and ignored by git. Tile URL pattern: `tiles/<layer>/{zoom}/{plane}/{x}-{y}.png?v=<cache>`, where the cache id comes from `static/tiles/version.json`. The `static/layers-osrs` submodule only provides the painted object tiles (`layers-osrs/locations/`).
+**Map tiles & graphs:** tile URLs follow `https://map-data.orkascripts.com/tiles/<layer>/{zoom}/{plane}/{x}-{y}.png?v=<cache>` and walker graphs follow `https://map-data.orkascripts.com/data_osrs/graphs/<plane>/<x>-<y>.json?v=<cache>`, where the cache id comes from `tiles/version.json`. Pass `?data=local` on localhost to read `tiles/` and `data_osrs/graphs/` from `./static/` instead.
 
-**Map data** (chunk pictures, `static/data_osrs/graphs/` and `static/tiles/version.json`) is generated outside this repo and replaced as a set. Do not edit it by hand. The file formats are in the README under "Map data".
+**Map data** (tiles, `data_osrs/graphs/` and `tiles/version.json`) is generated and published outside this repo as an atomic set. Do not edit it by hand. The file formats are in the README under "Map data".
 
 ## Deploy
 
-Netlify deploys the site from `main`. `netlify.toml` publishes `static/` and builds the map tiles on every deploy.
+GitHub Actions (`.github/workflows/deploy.yml`) builds `dist/` (`bun run build:web`, ~69 files) and deploys it to **Cloudflare Workers Static Assets** (`wrangler.jsonc`, custom domain `map.orkascripts.com`) on every push to `main` touching frontend files.
 
-Browsers keep the scripts and stylesheets for up to four hours, so a visitor can run old scripts against new files for a while. Tile URLs carry the cache id and refresh at once. When a look must change together with a script, set it in that script.
+Tile and graph URLs carry `?v=<cache>` from `tiles/version.json` (which bypasses edge cache), so updates take effect immediately on reload.
 
 ## Key Concepts
 
