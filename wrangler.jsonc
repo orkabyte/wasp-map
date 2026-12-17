@@ -1,0 +1,13 @@
+{
+	"name": "wasp-map",
+	"compatibility_date": "2026-12-16",
+	"assets": {
+		"directory": "./dist"
+	},
+	"routes": [
+		{
+			"pattern": "map.orkascripts.com",
+			"custom_domain": true
+		}
+	]
+}

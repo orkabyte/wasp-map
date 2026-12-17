@@ -16,9 +16,16 @@ import "../plugins/leaflet.graph.js"
 import "../plugins/leaflet.maplabels.js"
 import "../plugins/leaflet.locationSearch.js"
 
+// Bulk tiles and game data live on the CDN bucket so the app shell stays tiny.
+// Pass ?data=local on localhost to preview locally generated tiles and walker graphs.
+const CDN_BASE = "https://map-data.orkascripts.com/"
+const useLocalData = new URLSearchParams(location.search).get("data") === "local"
+const TILES_BASE = useLocalData ? "" : CDN_BASE
+const DATA_BASE = CDN_BASE
+
 // The game cache the tiles were made from. It is part of every tile URL, so a browser
 // that kept the old tiles asks for the new ones after the map data is refreshed.
-const mapData = await fetch("tiles/version.json")
+const mapData = await fetch(`${TILES_BASE}tiles/version.json`)
 	.then((response) => (response.ok ? response.json() : {}))
 	.catch(() => ({}))
 const tileStamp = mapData.cache ? `?v=${mapData.cache}` : ""
@@ -50,14 +57,14 @@ void (function (global) {
 
 	L.control.display
 		.npcs({
-			folder: "data_osrs",
+			folder: `${DATA_BASE}data_osrs`,
 			show3d: true
 		})
 		.addTo(runescape_map)
 
 	L.control.display
 		.objects({
-			folder: "data_osrs",
+			folder: `${DATA_BASE}data_osrs`,
 			show3d: true,
 			displayLayer: L.objects.osrs
 		})
@@ -80,7 +87,7 @@ void (function (global) {
 		)
 	})
 
-	L.control.locationSearch().addTo(runescape_map)
+	L.control.locationSearch({ dataUrl: `${DATA_BASE}data_osrs/location_names.json` }).addTo(runescape_map)
 
 	L.control.position().addTo(runescape_map)
 	L.control.fullscreen().addTo(runescape_map)
@@ -101,7 +108,7 @@ void (function (global) {
 	L.control.credits().addTo(runescape_map)
 
 	L.tileLayer
-		.main(`tiles/map/{zoom}/{plane}/{x}-{y}.png${tileStamp}`, {
+		.main(`${TILES_BASE}tiles/map/{zoom}/{plane}/{x}-{y}.png${tileStamp}`, {
 			minZoom: -4,
 			maxNativeZoom: 4,
 			maxZoom: 8
@@ -109,7 +116,7 @@ void (function (global) {
 		.addTo(runescape_map)
 		.bringToBack()
 
-	let objectTiles = L.tileLayer.main("layers-osrs/locations/{zoom}/{plane}_{x}_{y}.png", {
+	let objectTiles = L.tileLayer.main(`${DATA_BASE}layers-osrs/locations/{zoom}/{plane}_{x}_{y}.png`, {
 		minZoom: -4,
 		maxNativeZoom: 2,
 		maxZoom: 8
@@ -119,8 +126,8 @@ void (function (global) {
 	// selection (the top-left "MAP" rect card, box or poly), fetched per visible
 	// region on demand. Painted tiles + pins share this one toggle.
 	let objectPins = L.objectIcons({
-		folder: "data_osrs",
-		shardPath: "data_osrs/object_pins"
+		folder: `${DATA_BASE}data_osrs`,
+		shardPath: `${DATA_BASE}data_osrs/object_pins`
 	})
 
 	let objects = L.layerGroup([objectTiles, objectPins])
@@ -128,7 +135,7 @@ void (function (global) {
 	// The walkable space of the game: white can be walked on, black cannot, grey is an
 	// object and red is a door. It is laid over the map and only darkens it. The look
 	// is set here and not in a stylesheet, so it never depends on a cached one.
-	let collision = L.tileLayer.main(`tiles/collision/{zoom}/{plane}/{x}-{y}.png${tileStamp}`, {
+	let collision = L.tileLayer.main(`${TILES_BASE}tiles/collision/{zoom}/{plane}/{x}-{y}.png${tileStamp}`, {
 		minZoom: -4,
 		maxNativeZoom: 2,
 		maxZoom: 8,
@@ -149,12 +156,16 @@ void (function (global) {
 	})
 
 	let npcs = L.dynamicIcons({
-		dataPath: "data_osrs/NPCList_OSRS.json",
+		dataPath: `${DATA_BASE}data_osrs/NPCList_OSRS.json`,
 		minZoom: 2,
 		markerClass: "huechange"
 	})
 
-	let graph = L.waspWebGraph({ dataPath: "data_osrs/waspweb-graph.json" })
+	let graph = L.waspWebGraph({
+		dataPath: `${DATA_BASE}data_osrs/waspweb-graph.json`,
+		v2GraphPath: `${TILES_BASE}data_osrs/graphs`,
+		queryStamp: tileStamp
+	})
 
 	L.control
 		.layerToggles([

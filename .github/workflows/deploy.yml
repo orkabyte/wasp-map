@@ -1,0 +1,42 @@
+name: Deploy web map
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "static/index.html"
+      - "static/js/**"
+      - "static/css/**"
+      - "static/images/**"
+      - "static/layers/**"
+      - "static/sprites/**"
+      - "scripts/build-web.ts"
+      - "wrangler.jsonc"
+      - "package.json"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-web-map
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Build web shell
+        run: bun run build:web
+
+      - name: Deploy to Cloudflare Workers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bunx wrangler deploy

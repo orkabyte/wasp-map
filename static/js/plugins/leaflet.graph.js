@@ -68,6 +68,7 @@ export default void (function (factory) {
 		options: {
 			dataPath: "data_osrs/waspweb-graph.json",
 			v2GraphPath: "data_osrs/graphs",
+			queryStamp: "",
 			maxLoadedChunks: 30
 		},
 
@@ -123,7 +124,7 @@ export default void (function (factory) {
 
 		_loadV2Index: function () {
 			var self = this
-			fetchGraph(this.options.v2GraphPath + "/index.json").then(function (data) {
+			fetchGraph(this.options.v2GraphPath + "/index.json" + (this.options.queryStamp || "")).then(function (data) {
 				if (data) {
 					self._v2Index = data
 					self._updateV2Chunks()
@@ -188,7 +189,7 @@ export default void (function (factory) {
 		},
 
 		_loadV2Chunk: function (key, planeStr) {
-			var url = this.options.v2GraphPath + "/" + planeStr + "/" + key + ".json"
+			var url = this.options.v2GraphPath + "/" + planeStr + "/" + key + ".json" + (this.options.queryStamp || "")
 			var self = this
 			this._v2Loading[key] = fetchGraph(url).then(function (data) {
 				delete self._v2Loading[key]
