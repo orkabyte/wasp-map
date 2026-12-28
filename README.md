@@ -1,24 +1,26 @@
 # WaspScripts Web Map
 
-An interactive Old School RuneScape (OSRS) map built on Leaflet.js. Hosted at **[map.orkascripts.com](https://map.orkascripts.com/)**.
+An interactive Old School RuneScape (OSRS) 2D & 3D map and Simba developer workbench, built on Leaflet.js and WebGL2. Hosted at **[map.orkascripts.com](https://map.orkascripts.com/)**.
 
 ## Features
 
-- **Location search:** search bar (top-left) with autocomplete. Select a result and the map flies there automatically, switching planes when needed, which is great for finding dungeons.
-- **NPC search:** open the "NPC" panel (top-left), type a name or ID, and hit "Show on map" to highlight every spawn location with a heatmap. NPCs on other planes appear greyscaled.
-- **Object search:** same idea via the "OBJ" panel. Shows all instances of a game object with sprite previews. Auto-zooms to fit when there are fewer than 50 results.
-- **Click-to-copy coordinates:** click anywhere on the map to copy its `[x, y]` V2 coordinates to the clipboard. A confirmation toast appears at the top.
-- **Live coordinate display:** hover the map to see real-time chunk and tile coordinates (top-right). Click either readout to open a "Go to" panel for direct navigation.
-- **Area selection tools:** open the "MAP" panel (top-left) and choose between **Box** or **Polygon** mode:
-  - **Box:** click "New", then click two corners. Drag corners or edges to resize. Drag the fill to move the whole box. Editable width/height/coordinate fields with copy buttons.
-  - **Polygon:** click "New", place vertices by clicking, and close the shape by clicking the first vertex. Add new vertices on the fly by clicking any edge. Drag vertices to reshape, drag the fill to reposition. Tiles inside the polygon are highlighted (blue = fully inside, orange = border).
-  - Both modes output coordinates in **Simba 1.4**, **Simba 2.0**, **Box**, and **tile array** formats. Click the coords textarea to copy instantly.
-- **Rich marker popups:** click any NPC or object marker to see its name, image, V2 coordinates (with copy button), a direct Wiki link, a Simba 1.4 code template, and raw JSON data.
-- **Shareable URLs:** zoom, plane, position, and active searches are encoded in the URL. Share a link like `?location=Varrock` and the recipient sees exactly what you see.
-- **Multi-plane support:** switch between planes 0 to 3 with the plane control. All markers, coordinates, and overlays update accordingly.
-- **Fullscreen mode:** toggle via the fullscreen button.
-- **Collision layer:** the collision toggle (bottom-right) darkens the map where the game blocks walking. Objects show as dark grey and doors as red.
-- **Walker graph:** the graph toggle shows the walker's nodes, the edges between them and the doors, from zoom 2 up. Edges run across chunk borders.
+### 2D Map & Navigation
+- **Location, NPC & Object search:** search locations with autocomplete (auto-switching planes for dungeons), or inspect every spawn location of any NPC or game object with sprite previews and multi-plane dimming.
+- **2D / Split / 3D views:** switch seamlessly between classic 2D, synchronized Split View, and full-screen 3D. The 3D engine loads lazily only when you open Split or 3D view, keeping 2D startup instant.
+- **Global Simba 1.4 / 2.0 switch:** toggle between **Simba 1.4 (SRL-T)** and **Simba 2.0 (WaspLib-2000)** coordinate spaces from the top bar; hover readouts, `Ctrl+Click` copy, area selection outputs, and 3D code snippets all stay in sync.
+- **Live coordinate display & click-to-copy:** hover anywhere to read real-time chunk and tile coordinates; `Ctrl+Click` in 2D or 3D to copy `[x, y]` coordinates directly to the clipboard, or click the coordinate readout to jump to any tile.
+- **Multi-plane & shared map layers:** switch planes `0–3` and toggle **Collision**, **WaspWeb Graph**, and **Transports** in sync across both 2D and 3D.
+- **Interactive world transports:** click or double-click caves, dungeons, stairs, ladders, portals, agility shortcuts, NPC transports (boats, charters, gliders, Quetzals), and hub networks (Fairy Rings, Spirit Trees, Mushtrees, Obelisks, Balloons, Minecarts) to jump directly to their destination with a back/forward travel history bar (`Alt+←` / `Alt+→`).
+
+### Area Selection (2D & 3D)
+- **Box, Polygon & Circle modes:** draw and edit regions directly on either the 2D map or the 3D terrain (`Ctrl+Drag` for Box, `Shift+Ctrl+Click` for Polygon), drag edges/vertices/centers live, and scroll over numeric inputs (`±4 px`, or `Ctrl+Scroll` for `±1 px` precision).
+- **Collision awareness:** blocked tiles inside a selection are highlighted in both 2D and 3D, with a **Walkable only** filter (on by default) for clean tile array / box / polygon exports in Simba 1.4 and 2.0 formats.
+
+### 3D World Viewer & Simba Workbench
+- **Vanilla-first 3D renderer:** matches unmodded OSRS lighting, brightness levels, and orbit camera by default for reliable color picking and cuboid checks, with a 1-click toggle for enhanced free-fly exploration and live NPC animation/behavior controls.
+- **Entity Inspector:** click any 3D object or NPC (or `Shift+Click` multiple instances) to inspect its ID, actions, coordinates, and dump colors, tune cuboid dimensions/offsets visually, and copy ready-to-paste `TRSObjectV2` / `TRSNPCV2` / `TEntity` Pascal snippets.
+- **ACA (Auto Color Aid) & Finder:** pick pixels directly on the 3D canvas or load per-entity dump color clusters, manage multi-color slots (`Ctrl+Click` multi-highlight, expandable dump clusters, undoable Clear All), preview GPU-highlighted matches in real time (with background dim and colorblind-safe palettes), and test cluster Finder bounds live.
+- **Shareable links:** open the Share modal (bottom-left) to copy a URL containing the current view (`2d`/`split`/`3d`), camera position, active layers, area selection, and compressed `#wb=` workbench state.
 
 ## Development
 
@@ -31,47 +33,71 @@ bun install
 bun dev
 ```
 
-Visit http://localhost:3000/ and the map loads its tiles and game data straight from `https://map-data.orkascripts.com/`.
+Visit `http://localhost:3000/`. By default, the app loads map tiles and game data from `https://map-data.orkascripts.com/` (or automatically uses local files if `static/tiles/version.json` is present; pass `?data=cdn` or `?data=local` to override).
 
-To preview locally generated tiles and walker graphs placed under `static/tiles/` and `static/data_osrs/graphs/`, open http://localhost:3000/?data=local.
+Useful scripts:
 
-## Hosting
+```bash
+bun run build:3d    # Build the lazy-loaded 3D engine & workbench bundle into static/js/viewer3d/
+bun run build:web   # Build 3D bundle + copy lightweight app shell into dist/
+bun test            # Run unit tests
+bunx tsc --noEmit   # Typecheck TypeScript sources
+bun run tiles       # Rebuild map zoom levels locally for ?data=local testing
+```
 
-The frontend app shell (`static/index.html`, `js/`, `css/`, `images/`, `layers/`, `sprites/`) is built into `dist/` via `bun run build:web` and deployed to **Cloudflare Workers Static Assets** (`wrangler.jsonc`) on `map.orkascripts.com` automatically on pushes to `main`.
+## Hosting & Architecture
 
-Bulk map tiles (`tiles/map/`, `tiles/collision/`, `tiles/version.json`), painted object tiles (`layers-osrs/locations/`), and game data (`data_osrs/`) are served from Cloudflare R2 at `https://map-data.orkascripts.com/` behind Cloudflare's edge cache.
+- **Frontend app shell:** built into `dist/` via `bun run build:web` (`index.html`, `js/`, `css/`, `images/`, `layers/`, `sprites/`) and deployed to **Cloudflare Workers Static Assets** (`wrangler.jsonc`) on `map.orkascripts.com` via `.github/workflows/deploy.yml` on pushes to `main`.
+- **Map & entity data CDN:** bulk tiles and JSON datasets live in a public read-only Cloudflare R2 bucket behind `https://map-data.orkascripts.com/`.
+- **3D cache assets:** 3D terrain geometry, models, animations, and textures are **not** stored in R2; the browser streams them on demand directly from the public **OpenRS2 Archive** (`archive.openrs2.org`) pinned to the cache ID in `tiles/version.json`, cached locally in browser `Cache Storage`.
 
-## Map data
+## Map Data (`map-data.orkascripts.com`)
 
-The map follows the game. Three sets of files in R2 are replaced together when the game map changes:
+The R2 bucket serves the following datasets. Cache-versioned assets append `?v=<cache>` from `tiles/version.json`, so browsers pick up game map updates immediately after a refresh:
 
-| Files | What they are |
+| Path | What it is |
 | --- | --- |
-| `tiles/map/<zoom>/<plane>/<x>-<y>.png` | The map tiles (zoom -4 to 4; level 2 is one 256 px picture per chunk of 64x64 tiles) |
-| `tiles/collision/<zoom>/<plane>/<x>-<y>.png` | The collision map (zoom -4 to 2): white is walkable, black is not, grey is an object, red is a door |
-| `data_osrs/graphs/<plane>/<x>-<y>.json` and `index.json` | The walker graph, made from the collision map |
-
-`tiles/version.json` names the game cache the pictures and walker graph come from. The site appends `?v=<cache>` to every tile and graph URL, so browsers and the CDN fetch the new files immediately after a refresh. Hover the credits to read it.
+| `tiles/version.json` | `{"cache": "<openrs2_id>"}` (no-cache). Pins 2D tiles, graphs, entity chunks, and the 3D OpenRS2 cache to the same game build. |
+| `tiles/map/<zoom>/<plane>/<x>-<y>.png` | 2D world map tiles (zoom `-4` to `4`; level `2` is one `256 px` image per `64×64` tile chunk). |
+| `tiles/collision/<zoom>/<plane>/<x>-<y>.png` | 2D collision tiles (zoom `-4` to `2`): white = walkable, black = blocked, grey = object, red = door. |
+| `layers-osrs/locations/<zoom>/<plane>_<x>_<y>.png` | Painted object map layer tiles. |
+| `data_osrs/graphs/<plane>/<x>-<y>.json` + `index.json` | WaspLib walker graph nodes, edges, cross-chunk links, and doors. |
+| `data_osrs/simba_objects/<plane>/<x>-<y>.json` & `simba_npcs/<plane>/<x>-<y>.json` | Per-chunk object and NPC definitions, spawn coordinates, cuboids, and dump colors for the 3D Workbench & ACA. |
+| `data_osrs/object_pins/<plane>/<x>-<y>.json` | Compact per-chunk interactable object pins for 2D area selection. |
+| `data_osrs/transports.json` | Compiled world-anchored transports, agility shortcuts, NPC transports, and hub networks. |
+| `data_osrs/NPCList_OSRS.json`, `location_names.json`, `explv_map_labels.json`, `waspweb-graph.json`, `*_collection.json` | Search indices, map labels, and fallback NPC spawn lists. |
 
 ### Tiles
 
-Zoom level 2 holds the native chunk pictures. `bun run tiles` (`scripts/build-tiles.ts`) can build the other levels locally next to them (3 and 4 for the map by doubling, 1 down to -4 for both layers by shrinking) when testing with `?data=local`.
+Zoom level `2` holds the native `256×256` chunk images. `bun run tiles` (`scripts/build-tiles.ts`) builds the remaining zoom levels locally (`3` and `4` for the map by doubling; `1` down to `-4` for both layers by shrinking) when testing with `?data=local`.
 
 ### Graph files
 
-A chunk's file holds the nodes that lie in it:
+Each chunk file holds the walker nodes that lie in it:
 
 ```json
 { "nodes": [[x, y]], "edges": [[a, b]], "links": [[a, x, y]], "doors": [[x, y]] }
 ```
 
-- `nodes` are map pixels, 4 per tile: `x = chunkX * 256 - 4096 + px` and `y = 50176 - chunkY * 256 + py`. On plane 0 they are the walker's coordinates. On the other planes the walker adds 13056 per plane to x.
-- `edges` join two nodes of the file by their index.
-- `links` join node `a` of the file to the node at `x, y` of another chunk. Both chunks list the link.
-- `doors` are the centres of doors that separate two walkable areas.
+- `nodes` are map pixels (`4` per tile): `x = chunkX * 256 - 4096 + px`, `y = 50176 - chunkY * 256 + py` (plus `13056` per plane on planes `1–3`).
+- `edges` join two nodes in the same file by index.
+- `links` join node `a` to the node at `[x, y]` in a neighboring chunk (listed in both chunks).
+- `doors` mark the centers of doors separating two walkable areas. `links` and `doors` are omitted when empty.
 
-`links` and `doors` are left out when empty. `index.json` lists the chunks that have a file, per plane.
+## Forking & Self-Hosting
 
-## Credits
+`https://map-data.orkascripts.com/` restricts CORS to `map.orkascripts.com` and `http://localhost:3000`, so forks deployed to another origin should host their own map data bucket (or run locally):
 
-Originally created by [mejrs](https://github.com/mejrs/mejrs.github.io) as part of the [RuneScape Wiki](https://runescape.wiki/) maps project. Forked and extended by [Torwent](https://github.com/Torwent/wasp-map) for [WaspScripts](https://waspscripts.com/). This fork adds further features and customizations by [Orka](https://github.com/orkabyte/wasp-map).
+1. **Local development:** Clone/fork, run `bun install && bun dev`, and visit `http://localhost:3000/` (or place your own `tiles/` and `data_osrs/` under `static/` and open `http://localhost:3000/?data=local`).
+2. **Self-hosting on your own domain:**
+   - Host the directory structure from the **Map Data** table above on any CORS-enabled static host or R2/S3 bucket, and update `CDN_BASE` in `static/js/main/main.js` to your bucket URL.
+   - Update `name` and `routes` in `wrangler.jsonc` for Cloudflare Workers Static Assets (or deploy `dist/` to Cloudflare Pages, Netlify, or GitHub Pages), and update the `img-src` / `connect-src` origins in `static/_headers` to match your bucket URL.
+   - 3D rendering automatically fetches terrain/model archives from the public OpenRS2 Archive matching the cache ID in your `tiles/version.json`.
+
+## Credits & Licenses
+
+- **2D Map Foundation:** Originally created by [mejrs](https://github.com/mejrs/mejrs.github.io) as part of the [RuneScape Wiki](https://runescape.wiki/) maps project, and forked/extended by [Torwent](https://github.com/Torwent/wasp-map) for [WaspScripts](https://waspscripts.com/).
+- **3D WebGL2 Engine (`viewer3d/engine/`):** Core OSRS cache/scene/model/WebGL2 renderer adapted from [dennisdev/rs-map-viewer](https://github.com/dennisdev/rs-map-viewer) under the **BSD-2-Clause License** (see [`viewer3d/engine/LICENSE.rs-map-viewer`](viewer3d/engine/LICENSE.rs-map-viewer)).
+- **World Transports Dataset (`data_osrs/transports.json`):** Compiled from [Skretzo/shortest-path](https://github.com/Skretzo/shortest-path) under the **BSD-2-Clause License** (see [`viewer3d/simba/LICENSE.shortest-path`](viewer3d/simba/LICENSE.shortest-path)).
+- **3D Game Cache Archive:** Served on demand from [OpenRS2](https://archive.openrs2.org/).
+- **Maintainer:** Further features, 3D Simba Workbench, and hosting by [Orka](https://github.com/orkabyte/wasp-map).
