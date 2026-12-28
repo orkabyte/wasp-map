@@ -7,20 +7,30 @@
 		"build": "bun build src/main.ts --outdir build",
 		"start": "NODE_ENV=production bun src/main.ts",
 		"tiles": "bun scripts/build-tiles.ts",
+		"build:3d": "bun scripts/build-3d.ts",
 		"build:web": "bun scripts/build-web.ts"
 	},
 	"type": "module",
 	"devDependencies": {
-		"prettier": "^3.3.3",
+		"@types/bun": "1.5.0",
+		"@types/pako": "^2.0.4",
 		"eslint": "^9.12.0",
-		"@types/bun": "latest"
+		"prettier": "^3.3.3",
+		"wrangler": "4.177.0"
 	},
 	"peerDependencies": {
 		"typescript": "^5.0.0"
 	},
 	"dependencies": {
+		"bzip2": "^0.1.1",
+		"denque": "^2.1.0",
+		"gl-matrix": "^3.4.4",
 		"hono": "^4.6.3",
+		"java-random": "^0.4.0",
+		"js-xxhash": "^5.0.1",
 		"node-stream-zip": "^1.15.0",
+		"pako": "^3.0.3",
+		"picogl": "^0.17.9",
 		"sharp": "^0.33.5"
 	}
 }

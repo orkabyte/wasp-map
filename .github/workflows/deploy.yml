@@ -5,14 +5,18 @@ on:
     branches: [main]
     paths:
       - "static/index.html"
+      - "static/_headers"
       - "static/js/**"
       - "static/css/**"
       - "static/images/**"
       - "static/layers/**"
       - "static/sprites/**"
+      - "viewer3d/**"
       - "scripts/build-web.ts"
+      - "scripts/build-3d.ts"
       - "wrangler.jsonc"
       - "package.json"
+      - "bun.lock"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -24,19 +28,63 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
 
-      - name: Build web shell
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bunx --no-install tsc --noEmit
+
+      - name: Run unit tests
+        run: bun test
+
+      - name: Build web shell & 3D bundle
+        env:
+          NODE_ENV: production
         run: bun run build:web
+
+      - name: Upload built dist artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: webmap-dist
+          path: dist
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Download built dist artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: webmap-dist
+          path: dist
+
+      - name: Install pinned Wrangler without lifecycle scripts
+        run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Deploy to Cloudflare Workers
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: bunx wrangler deploy
+        run: ./node_modules/.bin/wrangler deploy
