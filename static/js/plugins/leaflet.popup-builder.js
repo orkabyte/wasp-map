@@ -73,6 +73,9 @@ export default void (function (factory) {
 		},
 
 		objectSimbaTemplate: function (name, v2x, v2y) {
+			let safeName = String(name || "")
+				.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+				.replace(/'/g, "''")
 			return (
 				"{$I WaspLib/osr.simba}\n" +
 				"\n" +
@@ -89,7 +92,7 @@ export default void (function (factory) {
 				v2y +
 				"]]);\n" +
 				"  obj.SetupUpText('" +
-				name +
+				safeName +
 				"');\n" +
 				"  obj.Find;\n" +
 				"end;"
@@ -97,10 +100,11 @@ export default void (function (factory) {
 		},
 
 		npcSimbaTemplate: function (name, v2x, v2y) {
-			let varName = name
+			let varName = String(name || "")
 				.toLowerCase()
 				.replace(/[^a-z0-9]+/g, "_")
 				.replace(/^_|_$/g, "")
+			if (!varName || /^[0-9]/.test(varName)) varName = "npc_" + varName
 			return (
 				"{$DEFINE SRL_USE_REMOTEINPUT}\n" +
 				"{$I SRL-T/osr.simba}\n" +
@@ -216,7 +220,7 @@ export default void (function (factory) {
 				let wikiUrl = this.wikiUrl(params.name)
 				L.DomEvent.on(wikiBtn, "click", function (e) {
 					L.DomEvent.stopPropagation(e)
-					window.open(wikiUrl, "_blank")
+					window.open(wikiUrl, "_blank", "noopener,noreferrer")
 				})
 				toolbar.appendChild(wikiBtn)
 			}

@@ -23,16 +23,18 @@ export default void (function (factory) {
 	// SHARD_SHIFT in scripts/generate-object-pins.ts (16x16 chunks = 1024 units).
 	var SHARD_SHIFT = 4
 
-	// On-demand object pin layer. Reuses L.DynamicIcons' visible-tile machinery,
-	// but only renders pins that fall inside the active area selection (the rect
-	// tool's box/poly). Region shards (data_osrs/object_pins/{sx}_{sy}.json) are
-	// fetched on demand for the visible chunks that overlap the selection, and
-	// each pin is the same teardrop the OBJ search uses. With no selection the
-	// layer renders nothing (the painted tiles still show the whole area).
+	// On-demand object pin layer. Reuses L.DynamicIcons' visible-tile machinery.
+	// When an area selection (box/poly) is active, renders pins inside that
+	// selection at any zoom. Without a selection, renders visible pins once
+	// zoomed in to `minPinZoom` (matching the NPCs layer), fetched per region
+	// shard on demand.
 	L.ObjectIcons = L.DynamicIcons.extend({
 		options: {
 			folder: "data_osrs",
 			shardPath: "data_osrs/object_pins",
+			queryStamp: "",
+			// Minimum zoom for showing pins when no area selection is active.
+			minPinZoom: 2,
 			// Only render pins for the current plane (matches the per-plane painted
 			// tiles and avoids stacking up to 4x the markers). Plane changes are
 			// handled by _onPlaneChange below.
@@ -112,7 +114,7 @@ export default void (function (factory) {
 			} // if out of minzoom/maxzoom
 
 			var sel = map._areaSelection
-			if (!sel) {
+			if (!sel && map.getZoom() < this.options.minPinZoom) {
 				this._removeAllIcons()
 				return
 			}
@@ -163,14 +165,16 @@ export default void (function (factory) {
 					}
 
 					// Skip chunks that don't overlap the selection's bounding box.
-					var chunkI = coords.x
-					var chunkJ = -coords.y
-					var chunkBounds = L.latLngBounds(
-						[chunkJ << 6, chunkI << 6],
-						[(chunkJ + 1) << 6, (chunkI + 1) << 6]
-					)
-					if (!sel.bounds.intersects(chunkBounds)) {
-						continue
+					if (sel) {
+						var chunkI = coords.x
+						var chunkJ = -coords.y
+						var chunkBounds = L.latLngBounds(
+							[chunkJ << 6, chunkI << 6],
+							[(chunkJ + 1) << 6, (chunkI + 1) << 6]
+						)
+						if (!sel.bounds.intersects(chunkBounds)) {
+							continue
+						}
 					}
 
 					var dataKey = this._tileCoordsToKey(coords)
@@ -204,9 +208,12 @@ export default void (function (factory) {
 			var controller = new AbortController()
 			this._abortControllers[shardKey] = controller
 
-			this._shardPromises[shardKey] = fetch(this.options.shardPath + "/" + shardKey + ".json", {
-				signal: controller.signal
-			})
+			this._shardPromises[shardKey] = fetch(
+				this.options.shardPath + "/" + shardKey + ".json" + (this.options.queryStamp || ""),
+				{
+					signal: controller.signal
+				}
+			)
 				.then(function (res) {
 					return res.ok ? res.json() : []
 				})
@@ -246,15 +253,15 @@ export default void (function (factory) {
 			return n
 		},
 
-		// Only create markers for pins inside the active selection shape, up to
-		// the maxVisible cap.
+		// Create markers for pins inside the active selection shape (or all pins
+		// in the chunk when no selection is active), up to the maxVisible cap.
 		_addIcons: function (coords) {
 			var key = this._tileCoordsToKey(coords)
 			var data = this._icon_data[key]
 			var sel = this._map._areaSelection
 			var icons = []
 
-			if (data && sel) {
+			if (data) {
 				var total = this._totalIcons()
 				for (var n = 0; n < data.length; n++) {
 					if (total + icons.length >= this.options.maxVisible) {
@@ -264,7 +271,7 @@ export default void (function (factory) {
 								this._map.addMessage(
 									"Too many objects in view; showing the first " +
 										this.options.maxVisible +
-										". Zoom in or shrink the selection."
+										". Zoom in or narrow the selection."
 								)
 							}
 						}
@@ -273,7 +280,7 @@ export default void (function (factory) {
 					var rec = data[n]
 					var lat = (rec.j << 6) + rec.y + 0.5
 					var lng = (rec.i << 6) + rec.x + 0.5
-					if (sel.contains(lat, lng)) {
+					if (!sel || sel.contains(lat, lng)) {
 						var icon = this.createIcon(rec)
 						this._map.addLayer(icon)
 						icons.push(icon)

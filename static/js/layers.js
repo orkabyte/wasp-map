@@ -108,30 +108,111 @@ import "./plugins/leaflet.popup-builder.js"
 			}
 
 			if (options.messageBox) {
-				this._messageContainer = L.DomUtil.create("div", "leaflet-control-message-container")
-				this._controlContainer.appendChild(this._messageContainer)
+				this._messageContainer =
+					document.getElementById("app-toast-container") ||
+					L.DomUtil.create("div", "leaflet-control-message-container", this._controlContainer)
+			}
+
+			try {
+				const savedVer = localStorage.getItem("waspMap.simbaVersion")
+				this._simbaVersion = savedVer === "2.0" ? "2.0" : "1.4"
+			} catch {
+				this._simbaVersion = "1.4"
+			}
+		},
+
+		getSimbaVersion: function () {
+			return this._simbaVersion === "2.0" ? "2.0" : "1.4"
+		},
+
+		setSimbaVersion: function (version, source) {
+			const next = version === "2.0" ? "2.0" : "1.4"
+			if (this._simbaVersion === next) return next
+			this._simbaVersion = next
+			try {
+				localStorage.setItem("waspMap.simbaVersion", next)
+			} catch {
+				// Ignore storage errors
+			}
+			this.fire("simbaversionchange", { version: next, source: source || "2d" })
+			return next
+		},
+
+		getSimbaCoordParams: function (version) {
+			const ver = version || this.getSimbaVersion()
+			if (ver === "2.0") {
+				return { originX: 0, planeXOffset: 25600, originY: 50430 }
+			}
+			return { originX: 4096, planeXOffset: 13056, originY: 50430 }
+		},
+
+		tileToSimbaCoord: function (tileX, tileY, plane, version) {
+			const p = typeof plane === "number" ? plane : this.getPlane ? this.getPlane() : 0
+			const cfg = this.getSimbaCoordParams(version)
+			return {
+				x: Math.round(tileX * 4 - cfg.originX + cfg.planeXOffset * p),
+				y: Math.round(cfg.originY - tileY * 4)
+			}
+		},
+
+		simbaCoordToTile: function (simbaX, simbaY, plane, version) {
+			const p = typeof plane === "number" ? plane : this.getPlane ? this.getPlane() : 0
+			const cfg = this.getSimbaCoordParams(version)
+			return {
+				x: (simbaX + cfg.originX - cfg.planeXOffset * p) / 4,
+				y: (cfg.originY - simbaY) / 4
 			}
 		},
 
 		addMessage: function (message) {
 			if (this.options.messageBox) {
+				const text = String(message)
+				const colonIdx = text.indexOf(":")
+				const category = colonIdx > 0 && colonIdx < 28 ? text.slice(0, colonIdx) : text
+
+				// Deduplicate rapid/repeated toasts in the same category and cap stack at 2
+				const existing = Array.from(
+					this._messageContainer.querySelectorAll(".leaflet-control-message-box")
+				)
+				for (const box of existing) {
+					if (box.dataset.toastCategory === category || box.dataset.toastText === text) {
+						if (box._toastTimer) clearTimeout(box._toastTimer)
+						box.remove()
+					}
+				}
+				const remaining = Array.from(
+					this._messageContainer.querySelectorAll(".leaflet-control-message-box")
+				)
+				while (remaining.length >= 2) {
+					const oldest = remaining.shift()
+					if (oldest._toastTimer) clearTimeout(oldest._toastTimer)
+					oldest.remove()
+				}
+
 				let messageBox = L.DomUtil.create("div", "leaflet-control-message-box")
+				messageBox.dataset.toastCategory = category
+				messageBox.dataset.toastText = text
 
 				let messageContent = L.DomUtil.create("div", "leaflet-control-message-content")
-				messageContent.innerHTML = message
+				messageContent.textContent = text
 				messageBox.appendChild(messageContent)
 
 				let clearButton = L.DomUtil.create("div", "leaflet-control-message-clear")
-				clearButton.innerHTML = "\u00d7"
-				clearButton.onclick = () => this._messageContainer.removeChild(messageBox)
-				messageBox.appendChild(clearButton)
-
-				this._messageContainer.appendChild(messageBox)
-				setTimeout(() => {
+				clearButton.textContent = "\u00d7"
+				clearButton.onclick = () => {
+					if (messageBox._toastTimer) clearTimeout(messageBox._toastTimer)
 					if (this._messageContainer.contains(messageBox)) {
 						this._messageContainer.removeChild(messageBox)
 					}
-				}, 4000)
+				}
+				messageBox.appendChild(clearButton)
+
+				this._messageContainer.appendChild(messageBox)
+				messageBox._toastTimer = setTimeout(() => {
+					if (this._messageContainer.contains(messageBox)) {
+						this._messageContainer.removeChild(messageBox)
+					}
+				}, 3200)
 				return messageBox
 			} else {
 				console.log(message)
@@ -160,7 +241,7 @@ import "./plugins/leaflet.popup-builder.js"
 			let url = new URL(window.location.href)
 			let params = url.searchParams
 
-			for (const param in ["mapId", "mapid", "zoom", "plane", "era"]) {
+			for (const param of ["mapId", "mapid", "zoom", "plane", "era"]) {
 				params.delete(param)
 			}
 
@@ -585,6 +666,21 @@ import "./plugins/leaflet.popup-builder.js"
 									if (npcs.length <= 50) {
 										this._map.fitBounds(bounds, { maxZoom: 6, animate: false })
 									}
+									if (this._map._sync3dBus) {
+										this._map._sync3dBus.emit("select-entity-3d", {
+											kind: "npc",
+											name: npcs[0].name || (this.options.npcs && this.options.npcs[0]) || "",
+											ids: Array.from(new Set(npcs.map((n) => n.id))),
+											plane: mostCommonPlane,
+											instances: npcs.slice(0, 60).map((n) => ({
+												id: n.id,
+												gx: n.x,
+												gy: n.y,
+												plane: n.p,
+												name: n.name
+											}))
+										})
+									}
 								}
 							})
 					})
@@ -814,6 +910,18 @@ import "./plugins/leaflet.popup-builder.js"
 			marker.bindPopup(popup, {
 				autoPan: true,
 				autoPanPadding: L.point(40, 40)
+			})
+			marker.on("click", () => {
+				if (this._map && this._map._sync3dBus) {
+					this._map._sync3dBus.emit("select-entity-3d", {
+						kind: "npc",
+						name: npc.name || "",
+						ids: [npc.id],
+						plane: npc.p,
+						focus: { id: npc.id, gx: npc.x, gy: npc.y, plane: npc.p, name: npc.name },
+						instances: [{ id: npc.id, gx: npc.x, gy: npc.y, plane: npc.p, name: npc.name }]
+					})
+				}
 			})
 			marker.addTo(map)
 

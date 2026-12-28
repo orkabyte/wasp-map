@@ -67,22 +67,13 @@ import "../leaflet.js"
 				this
 			)
 
-			this._rect = L.rectangle(
-				[
-					[0, 0],
-					[1, 1]
-				],
-				{
-					color: "#ff7800",
-					weight: 1
-				}
+			this._hoverEl = L.DomUtil.create(
+				"div",
+				"leaflet-position-hover-box",
+				map.getPane("overlayPane")
 			)
-
-			// gross hack because the Path renderer doesn't work properly if this is added right now
-			// we delay this for after this event loop finishes
-			setTimeout(() => {
-				this._rect.addTo(map)
-			}, 0)
+			this._lastRectKey = null
+			this._hasPointer = false
 
 			L.DomEvent.disableClickPropagation(this._container)
 			L.DomEvent.on(
@@ -115,8 +106,9 @@ import "../leaflet.js"
 			L.DomUtil.disableTextSelection()
 
 			this._map.on("mousemove", this._updateContainerPointCache, this)
-			this._map.on("move moveend zoom zoomend resize", this.redrawRect, this)
-			this._map.on("mouseout", this.clear.bind(this))
+			this._map.on("move moveend zoomend resize simbaversionchange planechange", this.redrawRect, this)
+			this._map.on("zoomstart", this._hideRect, this)
+			this._map.on("mouseout", this.clear, this)
 
 			this._chunkBox.style.display = "none"
 			this._tileBox.style.display = "none"
@@ -162,10 +154,16 @@ import "../leaflet.js"
 					var numbers = input.match(/-?\d+/g)
 					if (!numbers || numbers.length < 2) return
 					var nums = numbers.map(Number)
+					var tile = this._map.simbaCoordToTile
+						? this._map.simbaCoordToTile(nums[0], nums[1], this._map.getPlane())
+						: {
+								x: (nums[0] + 4096 - 13056 * this._map.getPlane()) / 4,
+								y: (50430 - nums[1]) / 4
+							}
 					destination = {
 						plane: this._map.getPlane(),
-						globalX: (nums[0] + 4096 - 13056 * this._map.getPlane()) / 4,
-						globalY: (50430 - nums[1]) / 4
+						globalX: tile.x,
+						globalY: tile.y
 					}
 				}
 				if (this.validateCoordinate(destination)) {
@@ -198,10 +196,16 @@ import "../leaflet.js"
 				y2 = nums[3]
 			var centerX = (x1 + x2) / 2
 			var centerY = (y1 + y2) / 2
+			var tile = this._map.simbaCoordToTile
+				? this._map.simbaCoordToTile(centerX, centerY, this._map.getPlane())
+				: {
+						x: (centerX + 4096 - 13056 * this._map.getPlane()) / 4,
+						y: (50430 - centerY) / 4
+					}
 			var destination = {
 				plane: this._map.getPlane(),
-				globalX: (centerX + 4096 - 13056 * this._map.getPlane()) / 4,
-				globalY: (50430 - centerY) / 4
+				globalX: tile.x,
+				globalY: tile.y
 			}
 			if (this.validateCoordinate(destination)) {
 				this.panMap(destination)
@@ -222,21 +226,29 @@ import "../leaflet.js"
 		},
 
 		clear: function () {
+			this._hasPointer = false
 			if (this._panelOpen) return
 			this._chunkBox.style.display = "none"
 			this._tileBox.style.display = "none"
-			// hack to make it 'disappear'...not calling .remove()
-			// because otherwise `redrawRect` would have to check
-			//			every update that it's really on the map
-			this._rect.setBounds([
-				[-1000, -1000],
-				[-1000, -1000]
-			])
+			this._hideRect()
+		},
+
+		_hideRect: function () {
+			if (this._lastRectKey === "hidden") return
+			this._lastRectKey = "hidden"
+			if (this._hoverEl) {
+				this._hoverEl.style.display = "none"
+			}
 		},
 
 		onRemove: function (map) {
-			map.off("mousemove", this._update)
-			this.rect.remove()
+			map.off("mousemove", this._updateContainerPointCache, this)
+			map.off("move moveend zoomend resize simbaversionchange planechange", this.redrawRect, this)
+			map.off("zoomstart", this._hideRect, this)
+			map.off("mouseout", this.clear, this)
+			if (this._hoverEl && this._hoverEl.parentNode) {
+				this._hoverEl.parentNode.removeChild(this._hoverEl)
+			}
 		},
 
 		convert: function (_globalX, _globalY) {
@@ -333,33 +345,52 @@ import "../leaflet.js"
 		},
 
 		_updateContainerPointCache: function (e) {
+			this._hasPointer = true
 			this._containerPointCache = e.containerPoint
 			this.redrawRect()
 		},
 		redrawRect: function () {
-			if (this._map._hidePositionRect) {
-				this._rect.setBounds([
-					[-1000, -1000],
-					[-1000, -1000]
-				])
+			if (!this._hasPointer || this._map._hidePositionRect) {
+				this._hideRect()
 				return
 			}
 			this._chunkBox.style.display = "flex"
 			this._tileBox.style.display = "flex"
 			let position = this._map.containerPointToLatLng(this._containerPointCache)
-			this.globalX = parseInt(position.lng)
-			this.globalY = parseInt(position.lat)
+			this.globalX = Math.floor(position.lng)
+			this.globalY = Math.floor(position.lat)
 			let chunk = this.convert(this.globalX, this.globalY)
 
 			this._chunkBox.textContent = "Chunk(" + chunk.chunkX + ", " + chunk.chunkY + ", " + this._map._plane + ")"
-			let v2x = this.globalX * 4 - 4096 + 13056 * this._map._plane
-			let v2y = 50430 - this.globalY * 4
-			this._tileBox.textContent = "[" + v2x + ", " + v2y + "]"
+			let pt = this._map.tileToSimbaCoord
+				? this._map.tileToSimbaCoord(this.globalX, this.globalY, this._map._plane)
+				: {
+						x: this.globalX * 4 - 4096 + 13056 * this._map._plane,
+						y: 50430 - this.globalY * 4
+					}
+			this._tileBox.textContent = "[" + pt.x + ", " + pt.y + "]"
 
-			this._rect.setBounds([
-				[this.globalY, this.globalX],
-				[this.globalY + 1, this.globalX + 1]
-			])
+			const zoom = this._map.getZoom()
+			if (zoom < 1) {
+				this._hideRect()
+				return
+			}
+
+			const p1 = this._map.latLngToLayerPoint([this.globalY + 1, this.globalX])
+			const p2 = this._map.latLngToLayerPoint([this.globalY, this.globalX + 1])
+			const left = Math.round(Math.min(p1.x, p2.x))
+			const top = Math.round(Math.min(p1.y, p2.y))
+			const width = Math.max(1, Math.round(Math.abs(p2.x - p1.x)))
+			const height = Math.max(1, Math.round(Math.abs(p2.y - p1.y)))
+
+			const rectKey = left + "," + top + "," + width + "," + height
+			if (rectKey === this._lastRectKey) return
+			this._lastRectKey = rectKey
+
+			this._hoverEl.style.display = "block"
+			this._hoverEl.style.width = width + "px"
+			this._hoverEl.style.height = height + "px"
+			this._hoverEl.style.transform = "translate3d(" + left + "px, " + top + "px, 0)"
 		}
 	})
 

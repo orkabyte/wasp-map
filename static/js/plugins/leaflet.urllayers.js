@@ -26,6 +26,7 @@ export default void (function (factory) {
 		},
 
 		onAdd: function (map) {
+			map._layerTogglesControl = this
 			var container = L.DomUtil.create("div", "leaflet-bar leaflet-control-layer-toggles")
 			L.DomEvent.disableClickPropagation(container)
 			L.DomEvent.disableScrollPropagation(container)
@@ -65,6 +66,10 @@ export default void (function (factory) {
 			btn.innerHTML = overlay.icon
 			btn.title = overlay.name
 			btn.href = "#"
+			btn.dataset.layerScope = overlay.scope === "shared" ? "shared" : "2d"
+			if (overlay.syncKey) {
+				btn.dataset.syncKey = overlay.syncKey
+			}
 
 			var self = this
 
@@ -95,9 +100,11 @@ export default void (function (factory) {
 		_addSearchParam: function (layerName) {
 			var url = new URL(window.location.href)
 			var params = url.searchParams
-			params.append("layer", layerName)
-			url.search = params
-			history.replaceState(0, "Location", url)
+			if (!params.getAll("layer").includes(layerName)) {
+				params.append("layer", layerName)
+				url.search = params
+				history.replaceState(0, "Location", url)
+			}
 		},
 
 		_removeSearchParam: function (layerName) {

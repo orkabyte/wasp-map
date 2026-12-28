@@ -69,6 +69,7 @@ import "../leaflet.js";
             );
 
             this._map.on("planechange maxplanechange", this.updateButtons, this);
+            this.updateButtons();
             L.DomUtil.disableTextSelection();
 
             return container;
@@ -77,7 +78,7 @@ import "../leaflet.js";
         updateButtons: function () {
             let plane = this._map._plane;
             let maxPlane = this._map.getMaxPlane();
-            let minPlane = this._map.getMaxPlane();
+            let minPlane = this._map.getMinPlane();
 
             this._buttonPlane.textContent = plane;
 

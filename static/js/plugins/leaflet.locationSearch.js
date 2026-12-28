@@ -124,6 +124,12 @@ import "../leaflet.js"
 
 			this._setSearchParams({ location: loc.name })
 			this._placeCrosshair(loc)
+			this._map.fire("locationselect", {
+				name: loc.name,
+				x: loc.x,
+				y: loc.y,
+				plane: loc.plane
+			})
 		},
 
 		_placeCrosshair: function (loc) {

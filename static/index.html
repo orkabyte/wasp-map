@@ -1,3 +1,4 @@
+<!DOCTYPE html>
 <html>
 	<head>
 		<meta content="text/html;charset=utf-8" http-equiv="Content-Type" />
@@ -17,6 +18,7 @@
 		<link rel="stylesheet" href="css/plugins/leaflet.displays.css" />
 		<link rel="stylesheet" href="css/plugins/leaflet.locationSearch.css" />
 		<link rel="stylesheet" href="css/plugins/leaflet.layerToggles.css" />
+		<link rel="stylesheet" href="css/viewer3d.css" />
 
 		<script type="module" src="js/MD5.js"></script>
 		<script type="module" src="js/leaflet.js"></script>
@@ -38,6 +40,21 @@
 		<script type="module" src="js/main/main.js"></script>
 	</head>
 	<body>
-		<div id="map"></div>
+		<div id="app-shell" data-view="2d">
+			<div id="map"></div>
+			<div
+				id="split-divider"
+				role="separator"
+				aria-orientation="vertical"
+				title="Drag to resize split view"
+			></div>
+			<div id="viewer3d-pane" aria-label="3D World Viewer"></div>
+			<div
+				id="app-toast-container"
+				class="leaflet-control-message-container app-toast-container"
+				role="status"
+				aria-live="polite"
+			></div>
+		</div>
 	</body>
 </html>

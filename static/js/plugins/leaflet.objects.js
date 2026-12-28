@@ -42,6 +42,27 @@ export default void (function (factory) {
 							if (locations.length <= 50) {
 								this._map.fitBounds(bounds, { maxZoom: 6, animate: false })
 							}
+							if (this._map._sync3dBus) {
+								const normalized = locations.slice(0, 80).map((item) => {
+									const gx = "location" in item ? item.location.x : (item.i << 6) + item.x
+									const gy = "location" in item ? item.location.y : (item.j << 6) + item.y
+									const plane = "location" in item ? item.location.plane : item.plane
+									return {
+										id: item.id,
+										gx,
+										gy,
+										plane,
+										rotation: item.rotation || 0
+									}
+								})
+								this._map._sync3dBus.emit("select-entity-3d", {
+									kind: "object",
+									name: (this.options.names && this.options.names[0]) || "",
+									ids: Array.from(new Set(normalized.map((n) => n.id))),
+									plane: mostCommonPlane,
+									instances: normalized
+								})
+							}
 						}
 
 						this._icon_data = this.parseData(locations)
@@ -201,6 +222,21 @@ export default void (function (factory) {
 				marker.getPopup().update()
 			})
 
+			marker.on("click", () => {
+				if (this._map && this._map._sync3dBus) {
+					const gx = (item.i << 6) + item.x
+					const gy = (item.j << 6) + item.y
+					this._map._sync3dBus.emit("select-entity-3d", {
+						kind: "object",
+						name: (this.options.names && this.options.names[0]) || "",
+						ids: [item.id],
+						plane: item.plane,
+						focus: { id: item.id, gx, gy, plane: item.plane, rotation: item.rotation || 0 },
+						instances: [{ id: item.id, gx, gy, plane: item.plane, rotation: item.rotation || 0 }]
+					})
+				}
+			})
+
 			return marker
 		}
 	})
@@ -266,6 +302,35 @@ export default void (function (factory) {
 
 				marker.getPopup().setContent(popup)
 				marker.getPopup().update()
+			})
+
+			marker.on("click", () => {
+				if (this._map && this._map._sync3dBus) {
+					const gx = item.location.x
+					const gy = item.location.y
+					this._map._sync3dBus.emit("select-entity-3d", {
+						kind: "object",
+						name: (this.options.names && this.options.names[0]) || "",
+						ids: [item.id],
+						plane: item.location.plane,
+						focus: {
+							id: item.id,
+							gx,
+							gy,
+							plane: item.location.plane,
+							rotation: item.rotation || 0
+						},
+						instances: [
+							{
+								id: item.id,
+								gx,
+								gy,
+								plane: item.location.plane,
+								rotation: item.rotation || 0
+							}
+						]
+					})
+				}
 			})
 
 			return marker
@@ -337,6 +402,21 @@ export default void (function (factory) {
 
 				marker.getPopup().setContent(popup)
 				marker.getPopup().update()
+			})
+
+			marker.on("click", () => {
+				if (this._map && this._map._sync3dBus) {
+					const gx = (item.i << 6) + item.x
+					const gy = (item.j << 6) + item.y
+					this._map._sync3dBus.emit("select-entity-3d", {
+						kind: "object",
+						name: (this.options.names && this.options.names[0]) || "",
+						ids: [item.id],
+						plane: item.plane,
+						focus: { id: item.id, gx, gy, plane: item.plane, rotation: item.rotation || 0 },
+						instances: [{ id: item.id, gx, gy, plane: item.plane, rotation: item.rotation || 0 }]
+					})
+				}
 			})
 
 			return marker

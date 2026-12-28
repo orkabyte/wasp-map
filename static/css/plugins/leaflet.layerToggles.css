@@ -53,3 +53,12 @@
 .leaflet-control-layer-toggles .layer-toggles-btn svg {
 	opacity: 1;
 }
+
+.leaflet-control-layer-toggles {
+	overflow: hidden;
+}
+
+/* In 3D-only mode, hide 2D-only overlays so every visible toggle affects 3D */
+#app-shell[data-view="3d"] .leaflet-control-layer-toggles .layer-toggle[data-layer-scope="2d"] {
+	display: none;
+}

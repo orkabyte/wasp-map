@@ -1,10 +1,22 @@
+.leaflet-control-fullscreen {
+  border: 1px solid #3a3a4e;
+  border-radius: 8px;
+  overflow: hidden;
+  box-sizing: border-box;
+  height: 38px;
+  width: 38px;
+}
 .leaflet-control-fullscreen a {
   position:relative;
+  width: 36px !important;
+  height: 36px !important;
+  line-height: 36px !important;
+  border-radius: 0 !important;
   }
   .leaflet-control-fullscreen a::after {
   content:'';
   position:absolute;
-  inset:7px;
+  inset:8px;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e0e0e8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='15 3 21 3 21 9'/%3E%3Cpolyline points='9 21 3 21 3 15'/%3E%3Cpolyline points='21 3 14 10'/%3E%3Cpolyline points='3 21 10 14'/%3E%3C/svg%3E") no-repeat center;
   background-size:100%;
   }

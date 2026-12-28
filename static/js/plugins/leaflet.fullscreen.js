@@ -45,8 +45,11 @@ import "../leaflet.js";
         isFullscreen: function() {
             return this._isFullscreen || false
         },
+        _fullscreenTarget: function() {
+            return document.getElementById("app-shell") || this.getContainer()
+        },
         toggleFullscreen: function(options) {
-            var container = this.getContainer();
+            var container = this._fullscreenTarget();
             if (this.isFullscreen()) {
                 if (options && options.pseudoFullscreen) {
                     this._disablePseudoFullscreen(container)
@@ -89,7 +92,7 @@ import "../leaflet.js";
         },
         _setFullscreen: function(fullscreen) {
             this._isFullscreen = fullscreen;
-            var container = this.getContainer();
+            var container = this._fullscreenTarget();
             if (fullscreen) {
                 L.DomUtil.addClass(container, "leaflet-fullscreen-on")
             } else {
@@ -99,10 +102,11 @@ import "../leaflet.js";
         },
         _onFullscreenChange: function(e) {
             var fullscreenElement = document.fullscreenElement || document.mozFullScreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
-            if (fullscreenElement === this.getContainer() && !this._isFullscreen) {
+            var target = this._fullscreenTarget();
+            if (fullscreenElement === target && !this._isFullscreen) {
                 this._setFullscreen(true);
                 this.fire("fullscreenchange")
-            } else if (fullscreenElement !== this.getContainer() && this._isFullscreen) {
+            } else if (fullscreenElement !== target && this._isFullscreen) {
                 this._setFullscreen(false);
                 this.fire("fullscreenchange")
             }
