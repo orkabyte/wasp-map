@@ -262,22 +262,22 @@ export default void (function (factory) {
 				}
 			}
 
-			// Global Simba 1.4 | 2.0 pill right after Search location...
+			// Global Simba 1.4 | Simba 2.0 | OSRS coordinate switcher right after Search location...
 			const simbaPill = document.createElement("div")
 			simbaPill.className = "app-simba-switch"
 			simbaPill.setAttribute("role", "group")
-			simbaPill.setAttribute("aria-label", "Simba coordinate version")
-
-			const prefix = document.createElement("span")
-			prefix.className = "app-simba-prefix"
-			prefix.textContent = "SIMBA"
-			simbaPill.appendChild(prefix)
+			simbaPill.setAttribute("aria-label", "Coordinate mode")
 
 			this._verButtons = {}
 			const initialVer = this._map.getSimbaVersion ? this._map.getSimbaVersion() : "1.4"
 			for (const ver of [
-				{ id: "1.4", label: "1.4", title: "Simba 1.4 (SRL-T) coordinates & code" },
-				{ id: "2.0", label: "2.0", title: "Simba 2.0 (WaspLib-2000) coordinates & code" }
+				{ id: "1.4", label: "Simba 1.4", title: "Simba 1.4 (SRL-T) coordinates & code" },
+				{ id: "2.0", label: "Simba 2.0", title: "Simba 2.0 (WaspLib-2000) coordinates & code" },
+				{
+					id: "osrs",
+					label: "OSRS",
+					title: "Native OSRS tile coordinates (x, y, plane), RuneLite & Wiki compatible"
+				}
 			]) {
 				const btn = document.createElement("button")
 				btn.type = "button"
@@ -581,6 +581,7 @@ export default void (function (factory) {
 						initialPlane,
 						initialView: this._view,
 						initialSimbaVersion: this._map.getSimbaVersion ? this._map.getSimbaVersion() : "1.4",
+						initialOsrsFormat: this._map.getOsrsFormat ? this._map.getOsrsFormat() : "plain",
 						initialShareToken: this._shareToken,
 						syncBus: this._syncBus,
 						notify: (msg) => {
@@ -712,7 +713,8 @@ export default void (function (factory) {
 			})
 
 			map.on("simbaversionchange", (e) => {
-				const version = e && e.version === "2.0" ? "2.0" : "1.4"
+				const version =
+					e && (e.version === "2.0" || e.version === "osrs") ? e.version : "1.4"
 				if (this._verButtons) {
 					for (const [vid, btn] of Object.entries(this._verButtons)) {
 						const active = vid === version
@@ -722,6 +724,12 @@ export default void (function (factory) {
 				}
 				if (e && e.source === "3d") return
 				this._syncBus.emit("simba-version-change", { version, source: "2d" })
+			})
+
+			map.on("osrsformatchange", (e) => {
+				const format = e && e.format ? e.format : "plain"
+				if (e && e.source === "3d") return
+				this._syncBus.emit("osrs-format-change", { format, source: "2d" })
 			})
 
 			map.on("moveend", () => {
@@ -930,6 +938,14 @@ export default void (function (factory) {
 				if (!detail || detail.source === "2d" || !this._map) return
 				if (typeof this._map.setSimbaVersion === "function") {
 					this._map.setSimbaVersion(detail.version, "3d")
+				}
+			})
+
+			this._syncBus.addEventListener("osrs-format-change", (ev) => {
+				const detail = ev.detail
+				if (!detail || detail.source === "2d" || !this._map) return
+				if (typeof this._map.setOsrsFormat === "function") {
+					this._map.setOsrsFormat(detail.format, "3d")
 				}
 			})
 

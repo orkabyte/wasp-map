@@ -49,7 +49,8 @@ export interface ShareRouteState {
 export interface WorkbenchSharePayload {
 	v: 1
 	view?: "split" | "3d"
-	sv?: "1.4" | "2.0"
+	sv?: "1.4" | "2.0" | "osrs"
+	of?: "plain" | "runelite" | "json" | "lua"
 	dr?: boolean
 	tab?: "entity" | "aca"
 	cam: ShareCameraState
@@ -391,7 +392,15 @@ export function decodeShareState(token: string): WorkbenchSharePayload | null {
 
 		const result: WorkbenchSharePayload = { v: 1, cam }
 		if (parsed.view === "split" || parsed.view === "3d") result.view = parsed.view
-		if (parsed.sv === "1.4" || parsed.sv === "2.0") result.sv = parsed.sv
+		if (parsed.sv === "1.4" || parsed.sv === "2.0" || parsed.sv === "osrs") result.sv = parsed.sv
+		if (
+			parsed.of === "plain" ||
+			parsed.of === "runelite" ||
+			parsed.of === "json" ||
+			parsed.of === "lua"
+		) {
+			result.of = parsed.of
+		}
 		if (typeof parsed.dr === "boolean") result.dr = parsed.dr
 		if (parsed.tab === "entity" || parsed.tab === "aca") result.tab = parsed.tab
 

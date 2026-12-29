@@ -58,10 +58,22 @@ import {
 	parseSimbaEntitySnippetDetailed,
 	type SimbaEntityDef
 } from "../simba/objectv2"
+import {
+	OSRS_FORMATS,
+	OSRS_FORMAT_LABELS,
+	formatOsrsEntity,
+	formatOsrsTile,
+	formatOsrsTileList,
+	normalizeCoordMode,
+	normalizeOsrsFormat,
+	tileToRegionId,
+	type CoordMode,
+	type OsrsExportFormat
+} from "../simba/osrs-format"
 import { WalkerGraphIndex, type GraphChunkJson, type WalkerRouteResult } from "../simba/walker"
 import { AcaPanelController, acaSpecToEntityColor } from "./aca-panel"
 
-export type SimbaVersion = "1.4" | "2.0"
+export type SimbaVersion = CoordMode
 export type WorkbenchTab = "entity" | "aca"
 export type RouteTesterDisplayState = "hidden" | "minimized" | "open"
 export type CanvasPickMode =
@@ -796,6 +808,8 @@ export interface WorkbenchOptions {
 	onDrawerChange?: (open: boolean) => void
 	initialSimbaVersion?: SimbaVersion
 	onSimbaVersionChange?: (version: SimbaVersion) => void
+	initialOsrsFormat?: OsrsExportFormat
+	onOsrsFormatChange?: (format: OsrsExportFormat) => void
 	onAreaDraw3D?: (ev: AreaDraw3DEvent) => void
 	onAreaCommand3D?: (cmd: AreaCommand3D) => void
 	onTransportJump3D?: (target: { gx: number; gy: number; plane: number; label: string }) => void
@@ -870,6 +884,7 @@ export class SimbaWorkbench {
 
 	// UI state
 	private simbaVersion: SimbaVersion = "1.4"
+	private osrsFormat: OsrsExportFormat = "plain"
 	private activeTab: WorkbenchTab = "entity"
 	private pickMode: CanvasPickMode = "inspect"
 	private areaDrawStep: AreaDrawStatePayload["step"] = null
@@ -998,6 +1013,15 @@ export class SimbaWorkbench {
 	private entityRotBtns: HTMLButtonElement[] = []
 	private entityAutoSyncBtn!: HTMLButtonElement
 	private entitySyncAcaBtn!: HTMLButtonElement
+	private entityGeomCard!: HTMLDivElement
+	private entityOsrsDetailsEl!: HTMLDivElement
+	private entityOsrsFmtBar!: HTMLDivElement
+	private entityOsrsFmtBtns: Partial<Record<OsrsExportFormat, HTMLButtonElement>> = {}
+	private entityCodeTitleSpan!: HTMLSpanElement
+	private entityCodeActionsEl!: HTMLDivElement
+	private entityCodeCopyBtn!: HTMLButtonElement
+	private entityCuboidOptLbl!: HTMLLabelElement
+	private entityHullOptLbl!: HTMLLabelElement
 	private entityMetaEl!: HTMLDivElement
 	private entityOptsSummaryEl!: HTMLSpanElement
 	private entityCodeEl!: HTMLTextAreaElement
@@ -1041,7 +1065,8 @@ export class SimbaWorkbench {
 
 	constructor(opts: WorkbenchOptions) {
 		this.opts = opts
-		this.simbaVersion = opts.initialSimbaVersion ?? "1.4"
+		this.simbaVersion = normalizeCoordMode(opts.initialSimbaVersion)
+		this.osrsFormat = normalizeOsrsFormat(opts.initialOsrsFormat)
 		this.hoverTooltipEl = opts.hoverTooltipEl ?? this.ensureFallbackTooltip()
 		this.contextMenuEl = opts.contextMenuEl ?? this.ensureFallbackContextMenu()
 		this.quickInspectorEl = opts.quickInspectorEl ?? this.ensureFallbackQuickInspector()
@@ -1057,6 +1082,7 @@ export class SimbaWorkbench {
 		this.syncInspectToggleUi()
 		this.syncRouteTesterUi()
 		this.syncTravelHistoryUi()
+		this.syncCoordModeUi()
 		this.syncEntityUi(true)
 		this.opts.onDrawerChange?.(this.drawerOpen)
 		void this.loadTransportsData()
@@ -1470,7 +1496,7 @@ export class SimbaWorkbench {
 		this.drawerToggleBtn.type = "button"
 		this.drawerToggleBtn.innerHTML =
 			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg><span>Workbench</span>'
-		this.drawerToggleBtn.title = "Expand or collapse the Simba Workbench panel"
+		this.drawerToggleBtn.title = "Expand or collapse the Workbench panel"
 		this.drawerToggleBtn.addEventListener("click", () => {
 			this.userToggledDrawer = true
 			this.setDrawerOpen(!this.drawerOpen)
@@ -1538,15 +1564,98 @@ export class SimbaWorkbench {
 	}
 
 	setSimbaVersion(v: SimbaVersion, emit = true): void {
-		const changed = this.simbaVersion !== v
-		this.simbaVersion = v
-		this.verBtns["1.4"]?.classList.toggle("is-active", v === "1.4")
-		this.verBtns["2.0"]?.classList.toggle("is-active", v === "2.0")
+		const next = normalizeCoordMode(v)
+		const changed = this.simbaVersion !== next
+		this.simbaVersion = next
+		this.verBtns["1.4"]?.classList.toggle("is-active", next === "1.4")
+		this.verBtns["2.0"]?.classList.toggle("is-active", next === "2.0")
+		this.verBtns["osrs"]?.classList.toggle("is-active", next === "osrs")
+		if (next === "osrs" && this.activeTab === "aca") {
+			this.setActiveTab("entity")
+		}
+		this.syncCoordModeUi()
 		this.syncWalkerCopyBtnLabel()
+		this.renderPickedMeta()
 		this.syncEntityUi(true)
-		this.acaPanel?.setSimbaTarget(v === "1.4" ? "1400" : "2000")
+		if (next === "1.4" || next === "2.0") {
+			this.acaPanel?.setSimbaTarget(next === "1.4" ? "1400" : "2000")
+		}
 		if (emit && changed) {
-			this.opts.onSimbaVersionChange?.(v)
+			this.opts.onSimbaVersionChange?.(next)
+		}
+	}
+
+	setOsrsFormat(format: OsrsExportFormat, emit = true): void {
+		const next = normalizeOsrsFormat(format)
+		const changed = this.osrsFormat !== next
+		this.osrsFormat = next
+		for (const fmtId of OSRS_FORMATS) {
+			const btn = this.entityOsrsFmtBtns[fmtId]
+			if (!btn) continue
+			const active = fmtId === next
+			btn.classList.toggle("is-active", active)
+			btn.setAttribute("aria-pressed", active ? "true" : "false")
+		}
+		if (this.simbaVersion === "osrs") {
+			this.syncWalkerCopyBtnLabel()
+			this.syncEntityUi(true)
+		}
+		if (emit && changed) {
+			this.opts.onOsrsFormatChange?.(next)
+		}
+	}
+
+	private isOsrsMode(): boolean {
+		return this.simbaVersion === "osrs"
+	}
+
+	private syncCoordModeUi(): void {
+		const isOsrs = this.isOsrsMode()
+		if (this.tabBtns?.aca) {
+			this.tabBtns.aca.hidden = isOsrs
+		}
+		if (this.entityGeomCard) {
+			this.entityGeomCard.hidden = isOsrs
+		}
+		if (this.entityColorsBtn) {
+			this.entityColorsBtn.hidden = isOsrs
+		}
+		if (this.entityCodeActionsEl) {
+			this.entityCodeActionsEl.hidden = isOsrs
+		}
+		if (this.entityOsrsFmtBar) {
+			this.entityOsrsFmtBar.hidden = !isOsrs
+			for (const fmtId of OSRS_FORMATS) {
+				const btn = this.entityOsrsFmtBtns[fmtId]
+				if (!btn) continue
+				const active = fmtId === this.osrsFormat
+				btn.classList.toggle("is-active", active)
+				btn.setAttribute("aria-pressed", active ? "true" : "false")
+			}
+		}
+		if (this.entityOsrsDetailsEl) {
+			this.entityOsrsDetailsEl.hidden = !isOsrs || !this.pickedMeta
+		}
+		if (this.entityCuboidOptLbl) {
+			this.entityCuboidOptLbl.hidden = isOsrs
+		}
+		if (this.entityHullOptLbl) {
+			this.entityHullOptLbl.hidden = isOsrs
+		}
+		if (this.entityCodeTitleSpan) {
+			this.entityCodeTitleSpan.textContent = isOsrs ? "OSRS Export" : "Live Pascal Snippet"
+		}
+		if (this.entityCodeCopyBtn) {
+			this.entityCodeCopyBtn.title = isOsrs
+				? "Copy OSRS export to clipboard"
+				: "Copy Pascal snippet to clipboard"
+		}
+		if (this.entityCodeEl) {
+			this.entityCodeEl.readOnly = isOsrs
+			this.entityCodeEl.placeholder = isOsrs
+				? "Click an object or NPC in 3D to export OSRS details"
+				: "Paste TRSObjectV2 / TRSNPCV2 / TEntity code to preview in 3D"
+			this.entityCodeEl.setAttribute("aria-label", isOsrs ? "OSRS Export" : "Live Pascal Snippet")
 		}
 	}
 
@@ -1582,10 +1691,10 @@ export class SimbaWorkbench {
 		const drawer = this.opts.drawerEl
 		drawer.innerHTML = ""
 
-		// Header (Simba 1.4 | 2.0 version switcher lives in the global top bar)
+		// Header (Simba 1.4 | Simba 2.0 | OSRS switcher lives in the global top bar)
 		const header = this.el("div", "v3d-drawer-header")
 		const title = this.el("span", "v3d-drawer-title")
-		title.textContent = "Simba Workbench"
+		title.textContent = "Workbench"
 		this.verBtns = {} as never
 		header.append(title)
 		drawer.appendChild(header)
@@ -1734,6 +1843,12 @@ export class SimbaWorkbench {
 
 	private syncWalkerCopyBtnLabel(): void {
 		if (!this.walkerCopyBtn) return
+		if (this.isOsrsMode()) {
+			const fmtLabel = OSRS_FORMAT_LABELS[this.osrsFormat]
+			this.walkerCopyBtn.textContent = `Copy Route (${fmtLabel})`
+			this.walkerCopyBtn.title = `Copy route as native OSRS tiles (${fmtLabel})`
+			return
+		}
 		this.walkerCopyBtn.textContent = `Copy TPA (${this.simbaVersion})`
 		this.walkerCopyBtn.title = `Copy route as Simba ${this.simbaVersion} TPointArray`
 	}
@@ -1904,6 +2019,15 @@ export class SimbaWorkbench {
 			return
 		}
 		const plane = this.opts.viewer.getCameraState().plane
+		if (this.isOsrsMode()) {
+			const tiles = this.walkerRoute.points.map(([wx, wy]): [number, number] => {
+				const [gx, gy] = graphWalkerToTile(wx, wy)
+				return [Math.floor(gx), Math.floor(gy)]
+			})
+			const text = formatOsrsTileList(tiles, plane, this.osrsFormat)
+			copyToClipboard(text, this.opts.notify, `OSRS route (${OSRS_FORMAT_LABELS[this.osrsFormat]})`)
+			return
+		}
 		const off = plane * PLANE_X_OFFSET
 		let text: string
 		if (this.simbaVersion === "1.4") {
@@ -1997,7 +2121,8 @@ export class SimbaWorkbench {
 		}
 
 		const optsBody = this.el("div", "v3d-picker-opts-body")
-		const cubLbl = this.el("label", "v3d-check")
+		const cubLbl = this.el("label", "v3d-check") as HTMLLabelElement
+		this.entityCuboidOptLbl = cubLbl
 		this.entityShowCuboidsCb = document.createElement("input")
 		this.entityShowCuboidsCb.type = "checkbox"
 		this.entityShowCuboidsCb.checked = true
@@ -2007,7 +2132,8 @@ export class SimbaWorkbench {
 		})
 		cubLbl.append(this.entityShowCuboidsCb, document.createTextNode("3D Cuboids"))
 
-		const hullLbl = this.el("label", "v3d-check")
+		const hullLbl = this.el("label", "v3d-check") as HTMLLabelElement
+		this.entityHullOptLbl = hullLbl
 		hullLbl.title = "Draw 2D screen convex hull projected from the 3D cuboid (used by ACA)"
 		this.entityShowHullCb = document.createElement("input")
 		this.entityShowHullCb.type = "checkbox"
@@ -2046,8 +2172,14 @@ export class SimbaWorkbench {
 		pickCard.append(title, this.entityMetaEl, actRow, this.entityTravelRowEl, optsDetails)
 		panel.appendChild(pickCard)
 
+		// Native OSRS Entity Details card (visible only in OSRS mode when an entity is selected)
+		this.entityOsrsDetailsEl = this.el("div", "v3d-card v3d-osrs-details") as HTMLDivElement
+		this.entityOsrsDetailsEl.hidden = true
+		panel.appendChild(this.entityOsrsDetailsEl)
+
 		// Geometry controls (Q3: grouped Size X/Y/H + Offset X/Y/Z + full-width Rotation/Wander Radius + Reset)
-		const geomCard = this.el("div", "v3d-card")
+		const geomCard = this.el("div", "v3d-card") as HTMLDivElement
+		this.entityGeomCard = geomCard
 		const gTitle = this.el("div", "v3d-card-title")
 		const gTitleSpan = document.createElement("span")
 		gTitleSpan.textContent = "Cuboid Dimensions & Offset"
@@ -2327,13 +2459,15 @@ export class SimbaWorkbench {
 		geomCard.append(gTitle, sizeSec, offSec, rotWrap, radWrap)
 		panel.appendChild(geomCard)
 
-		// Live Pascal Editor (Q4 + Q5: syntax-highlighted, wrap OFF default, Copy/Paste, Auto-sync ACA / Sync ACA)
+		// Live Pascal Editor / OSRS Export card
 		const codeCard = this.el("div", "v3d-card v3d-code-card")
 		const cTitle = this.el("div", "v3d-card-title v3d-code-title")
 		const cTitleSpan = document.createElement("span")
 		cTitleSpan.textContent = "Live Pascal Snippet"
+		this.entityCodeTitleSpan = cTitleSpan
 
-		const codeActions = this.el("div", "v3d-code-actions")
+		const codeActions = this.el("div", "v3d-code-actions") as HTMLDivElement
+		this.entityCodeActionsEl = codeActions
 
 		this.entityAutoSyncBtn = this.el("button", "v3d-btn v3d-btn-xs v3d-autosync-btn") as HTMLButtonElement
 		this.entityAutoSyncBtn.type = "button"
@@ -2369,19 +2503,38 @@ export class SimbaWorkbench {
 		codeActions.append(this.entityAutoSyncBtn, this.entitySyncAcaBtn)
 		cTitle.append(cTitleSpan, codeActions)
 
+		// OSRS Export Format segmented toggle (visible only in OSRS mode)
+		this.entityOsrsFmtBar = this.el("div", "osrs-fmt-bar") as HTMLDivElement
+		this.entityOsrsFmtBar.setAttribute("role", "group")
+		this.entityOsrsFmtBar.setAttribute("aria-label", "OSRS export format")
+		this.entityOsrsFmtBtns = {}
+		for (const fmtId of OSRS_FORMATS) {
+			const fbtn = this.el("button", "osrs-fmt-btn") as HTMLButtonElement
+			fbtn.type = "button"
+			fbtn.textContent = OSRS_FORMAT_LABELS[fmtId]
+			fbtn.classList.toggle("is-active", fmtId === this.osrsFormat)
+			fbtn.setAttribute("aria-pressed", fmtId === this.osrsFormat ? "true" : "false")
+			fbtn.addEventListener("click", () => {
+				this.setOsrsFormat(fmtId, true)
+			})
+			this.entityOsrsFmtBar.appendChild(fbtn)
+			this.entityOsrsFmtBtns[fmtId] = fbtn
+		}
+		this.entityOsrsFmtBar.hidden = !this.isOsrsMode()
+
 		// Secondary toolbar row: Copy | Word Wrap (default OFF)
 		const codeBar = this.el("div", "v3d-code-toolbar")
 		const copyBtn = this.el("button", "v3d-btn v3d-btn-xs is-primary") as HTMLButtonElement
+		this.entityCodeCopyBtn = copyBtn
 		copyBtn.type = "button"
 		copyBtn.textContent = "Copy"
 		copyBtn.title = "Copy Pascal snippet to clipboard"
 		let copyResetTimer: ReturnType<typeof setTimeout> | null = null
 		copyBtn.addEventListener("click", () => {
-			copyToClipboard(
-				this.entityCodeEl.value,
-				this.opts.notify,
-				`Simba ${this.simbaVersion} snippet`
-			)
+			const label = this.isOsrsMode()
+				? `OSRS export (${OSRS_FORMAT_LABELS[this.osrsFormat]})`
+				: `Simba ${this.simbaVersion} snippet`
+			copyToClipboard(this.entityCodeEl.value, this.opts.notify, label)
 			copyBtn.textContent = "Copied"
 			copyBtn.classList.add("is-copied")
 			if (copyResetTimer) clearTimeout(copyResetTimer)
@@ -2416,6 +2569,7 @@ export class SimbaWorkbench {
 		}
 		this.entityCodeEl.addEventListener("scroll", syncCodeScroll)
 		this.entityCodeEl.addEventListener("input", () => {
+			if (this.isOsrsMode()) return
 			this.applySnippetTextInput(this.entityCodeEl.value, false)
 			syncCodeScroll()
 		})
@@ -2436,7 +2590,7 @@ export class SimbaWorkbench {
 		this.entityCodeStatusEl.setAttribute("aria-live", "polite")
 		this.entityCodeStatusEl.hidden = true
 
-		codeCard.append(cTitle, codeBar, codeWrap, this.entityCodeStatusEl)
+		codeCard.append(cTitle, this.entityOsrsFmtBar, codeBar, codeWrap, this.entityCodeStatusEl)
 		panel.appendChild(codeCard)
 	}
 
@@ -2610,15 +2764,22 @@ export class SimbaWorkbench {
 		}
 
 		if (rewriteTextarea && this.entityCodeEl) {
-			const formatted =
-				e.coordinates.length === 0 && !this.pickedMeta
-					? ""
-					: this.simbaVersion === "1.4"
-						? formatSimba1400(e)
-						: formatSimba2000(e)
+			const isOsrs = this.isOsrsMode()
+			let formatted = ""
+			if (e.coordinates.length > 0 || this.pickedMeta) {
+				if (isOsrs) {
+					formatted = this.formatSelectedEntityOsrs()
+				} else {
+					formatted = this.simbaVersion === "1.4" ? formatSimba1400(e) : formatSimba2000(e)
+				}
+			}
 			this.entityCodeEl.value = formatted
 			if (this.entityCodeHlEl) {
-				this.entityCodeHlEl.innerHTML = highlightPascalHtml(formatted)
+				if (isOsrs) {
+					this.entityCodeHlEl.textContent = formatted
+				} else {
+					this.entityCodeHlEl.innerHTML = highlightPascalHtml(formatted)
+				}
 				this.entityCodeHlEl.scrollTop = this.entityCodeEl.scrollTop
 				this.entityCodeHlEl.scrollLeft = this.entityCodeEl.scrollLeft
 			}
@@ -2627,6 +2788,7 @@ export class SimbaWorkbench {
 				this.entityCodeStatusEl.textContent = ""
 			}
 		}
+		this.renderOsrsEntityDetails()
 
 		this.updateAcaSyncControls()
 
@@ -3159,7 +3321,7 @@ export class SimbaWorkbench {
 				pill.textContent = act
 				pills.appendChild(pill)
 			}
-			if (m.dumpColors.length > 0) {
+			if (m.dumpColors.length > 0 && !this.isOsrsMode()) {
 				const dumpPill = this.el("span", "v3d-entity-pill is-dump")
 				dumpPill.textContent = `${m.dumpColors.length} dump colors`
 				dumpPill.title = "Lit cache colors available to auto-split in ACA"
@@ -3168,7 +3330,97 @@ export class SimbaWorkbench {
 			this.entityMetaEl.appendChild(pills)
 		}
 
+		this.renderOsrsEntityDetails()
 		this.syncEntityTravelRow()
+	}
+
+	private getSelectedEntityOsrsTiles(): { tiles: [number, number][]; plane: number } {
+		const plane = this.pickedMeta?.plane ?? this.opts.viewer.getCameraState().plane
+		const tiles: [number, number][] = this.entity.coordinates.map(([cx, cy]) => {
+			const t = entityCoordToGameTile(this.entity.kind, cx, cy)
+			return [Math.floor(t.gx), Math.floor(t.gy)]
+		})
+		return { tiles, plane }
+	}
+
+	private formatSelectedEntityOsrs(): string {
+		const { tiles, plane } = this.getSelectedEntityOsrsTiles()
+		const m = this.pickedMeta
+		const rot = this.entity.kind === "object" ? (this.entity.rotations[0] ?? 0) : undefined
+		return formatOsrsEntity(
+			{
+				kind: this.entity.kind,
+				name: m?.name ?? this.entity.varName,
+				id: m?.id,
+				plane,
+				tiles,
+				sizeX: Math.max(1, Math.round(this.entity.size[0] || 1)),
+				sizeY: Math.max(1, Math.round(this.entity.size[1] || 1)),
+				orientation: rot,
+				actions: m ? cleanOsrsActions(m.actions) : [],
+				combatLevel: m?.combatLevel
+			},
+			this.osrsFormat
+		)
+	}
+
+	private renderOsrsEntityDetails(): void {
+		if (!this.entityOsrsDetailsEl) return
+		const isOsrs = this.isOsrsMode()
+		const m = this.pickedMeta
+		if (!isOsrs || (!m && this.entity.coordinates.length === 0)) {
+			this.entityOsrsDetailsEl.hidden = true
+			return
+		}
+		this.entityOsrsDetailsEl.hidden = false
+		this.entityOsrsDetailsEl.innerHTML = ""
+
+		const { tiles, plane } = this.getSelectedEntityOsrsTiles()
+		const first = tiles[0]
+		const regionId = first ? tileToRegionId(first[0], first[1]) : 0
+		const sizeX = Math.max(1, Math.round(this.entity.size[0] || 1))
+		const sizeY = Math.max(1, Math.round(this.entity.size[1] || 1))
+
+		const title = this.el("div", "v3d-card-title")
+		const titleSpan = document.createElement("span")
+		titleSpan.textContent = "OSRS Details"
+		title.appendChild(titleSpan)
+		if (first) {
+			const copyTileBtn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
+			copyTileBtn.type = "button"
+			copyTileBtn.textContent = "Copy Tile"
+			copyTileBtn.title = "Copy bare x, y, plane coordinate"
+			copyTileBtn.addEventListener("click", () => {
+				const bare = `${first[0]}, ${first[1]}, ${plane}`
+				copyToClipboard(bare, this.opts.notify, bare)
+			})
+			title.appendChild(copyTileBtn)
+		}
+
+		const grid = this.el("div", "v3d-osrs-grid")
+		const addRow = (k: string, v: string) => {
+			const cell = this.el("div", "v3d-osrs-cell")
+			const lbl = this.el("span", "v3d-osrs-k")
+			lbl.textContent = k
+			const val = this.el("span", "v3d-osrs-v")
+			val.textContent = v
+			cell.append(lbl, val)
+			grid.appendChild(cell)
+		}
+
+		if (first) {
+			addRow(tiles.length > 1 ? "First Tile" : "Tile", `(${first[0]}, ${first[1]}, ${plane})`)
+			addRow("Region", `${regionId} (${first[0] >> 6}, ${first[1] >> 6})`)
+		}
+		addRow("Footprint", `${sizeX} x ${sizeY} tiles`)
+		if (this.entity.kind === "object") {
+			const rot = ((this.entity.rotations[0] ?? 0) % 4 + 4) % 4
+			addRow("Orientation", `${rot} (${rot * 90}°)`)
+		} else if (m?.combatLevel && m.combatLevel > 0) {
+			addRow("Combat", `Lvl ${m.combatLevel}`)
+		}
+
+		this.entityOsrsDetailsEl.append(title, grid)
 	}
 
 	private syncEntityTravelRow(): void {
@@ -3437,6 +3689,7 @@ export class SimbaWorkbench {
 			v: 1,
 			view: this.currentView === "3d" ? "3d" : "split",
 			sv: this.simbaVersion,
+			...(this.isOsrsMode() ? { of: this.osrsFormat } : {}),
 			dr: this.drawerOpen,
 			tab: this.activeTab,
 			cam: {
@@ -3520,10 +3773,12 @@ export class SimbaWorkbench {
 			const count = e.c.length
 			const name = e.dn || e.n
 			const idTag = typeof e.id === "number" ? ` (#${e.id})` : ""
+			const modeLabel =
+				payload.sv === "osrs" ? "OSRS" : `Simba ${payload.sv ?? "1.4"}`
 			const entParts = [
 				`${name}${idTag}`,
 				`${count} instance${count === 1 ? "" : "s"}`,
-				`Simba ${payload.sv}`
+				modeLabel
 			]
 			const colCount = e.col?.length ?? 0
 			if (colCount > 0) {
@@ -3561,7 +3816,10 @@ export class SimbaWorkbench {
 		const payload = decodeShareState(token)
 		if (!payload) return false
 
-		if (payload.sv === "1.4" || payload.sv === "2.0") {
+		if (payload.of === "plain" || payload.of === "runelite" || payload.of === "json" || payload.of === "lua") {
+			this.setOsrsFormat(payload.of)
+		}
+		if (payload.sv === "1.4" || payload.sv === "2.0" || payload.sv === "osrs") {
 			this.setSimbaVersion(payload.sv)
 		}
 
@@ -3979,6 +4237,9 @@ export class SimbaWorkbench {
 		header.append(badge, title, idSpan, closeBtn)
 
 		const meta = this.el("div", "v3d-qi-meta")
+		const isOsrs = this.isOsrsMode()
+		const tileGx = isNpc && hit.spawnGx !== undefined ? hit.spawnGx : hit.gx
+		const tileGy = isNpc && hit.spawnGy !== undefined ? hit.spawnGy : hit.gy
 		const tileLabel =
 			isNpc &&
 			hit.spawnGx !== undefined &&
@@ -3986,7 +4247,9 @@ export class SimbaWorkbench {
 			(hit.spawnGx !== hit.gx || hit.spawnGy !== hit.gy)
 				? `Spawn (${hit.spawnGx}, ${hit.spawnGy}, p${hit.plane})`
 				: `Tile (${hit.gx}, ${hit.gy}, p${hit.plane})`
-		const metaParts = [tileLabel, `Walker [${wx}, ${wy}]`]
+		const metaParts = isOsrs
+			? [tileLabel, `Region ${tileToRegionId(tileGx, tileGy)}`]
+			: [tileLabel, `Walker [${wx}, ${wy}]`]
 		if (chunkTotal && chunkTotal > 1) {
 			metaParts.push(`${chunkTotal} ${isNpc ? "spawns" : "in chunk"}`)
 		}
@@ -4022,24 +4285,29 @@ export class SimbaWorkbench {
 
 		const editBtn = this.el("button", "v3d-btn v3d-btn-xs is-primary") as HTMLButtonElement
 		editBtn.type = "button"
-		editBtn.textContent = isNpc ? "Edit NPCV2" : "Edit ObjectV2"
+		editBtn.textContent = isOsrs ? "Inspect" : isNpc ? "Edit NPCV2" : "Edit ObjectV2"
 		editBtn.addEventListener("click", () => {
 			void this.populateEntityFromHit(hit, true)
 		})
 
-		const pickColorsBtn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
-		pickColorsBtn.type = "button"
-		pickColorsBtn.textContent = "Pick Colors"
-		pickColorsBtn.addEventListener("click", () => {
-			this.setDrawerOpen(true)
-			this.setActiveTab("aca")
-			void this.populateEntityFromHit(hit, false).then(() => {
-				this.acaPanel?.activateColorDebugForEntity(
-					this.pickedMeta?.dumpColors ?? [],
-					this.pickedMeta?.name
-				)
+		if (isOsrs) {
+			acts.append(editBtn)
+		} else {
+			const pickColorsBtn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
+			pickColorsBtn.type = "button"
+			pickColorsBtn.textContent = "Pick Colors"
+			pickColorsBtn.addEventListener("click", () => {
+				this.setDrawerOpen(true)
+				this.setActiveTab("aca")
+				void this.populateEntityFromHit(hit, false).then(() => {
+					this.acaPanel?.activateColorDebugForEntity(
+						this.pickedMeta?.dumpColors ?? [],
+						this.pickedMeta?.name
+					)
+				})
 			})
-		})
+			acts.append(editBtn, pickColorsBtn)
+		}
 
 		if (isNpc) {
 			const behKey = isMonster ? "monsterBehavior" : "npcBehavior"
@@ -4060,27 +4328,46 @@ export class SimbaWorkbench {
 				syncFreezeLabel()
 				this.acaPanel?.markFrameDirty(true)
 			})
-			acts.append(editBtn, pickColorsBtn, freezeBtn)
-		} else {
-			acts.append(editBtn, pickColorsBtn)
+			acts.append(freezeBtn)
 		}
 
-		const copy14Btn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
-		copy14Btn.type = "button"
-		copy14Btn.textContent = "Copy 1.4"
-		copy14Btn.addEventListener("click", () => {
-			copyToClipboard(`[${wx}, ${wy}]`, this.opts.notify, `1.4 [${wx}, ${wy}]`)
-		})
+		if (isOsrs) {
+			const copyTileBtn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
+			copyTileBtn.type = "button"
+			copyTileBtn.textContent = "Copy Tile"
+			copyTileBtn.addEventListener("click", () => {
+				const bare = `${tileGx}, ${tileGy}, ${hit.plane}`
+				copyToClipboard(bare, this.opts.notify, bare)
+			})
+			acts.append(copyTileBtn)
+			if (this.osrsFormat !== "plain") {
+				const copyFmtBtn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
+				copyFmtBtn.type = "button"
+				copyFmtBtn.textContent = `Copy ${OSRS_FORMAT_LABELS[this.osrsFormat]}`
+				copyFmtBtn.addEventListener("click", () => {
+					const formatted = formatOsrsTile(tileGx, tileGy, hit.plane, this.osrsFormat)
+					copyToClipboard(formatted, this.opts.notify, formatted)
+				})
+				acts.append(copyFmtBtn)
+			}
+		} else {
+			const copy14Btn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
+			copy14Btn.type = "button"
+			copy14Btn.textContent = "Copy 1.4"
+			copy14Btn.addEventListener("click", () => {
+				copyToClipboard(`[${wx}, ${wy}]`, this.opts.notify, `1.4 [${wx}, ${wy}]`)
+			})
 
-		const copy20Btn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
-		copy20Btn.type = "button"
-		copy20Btn.textContent = "Copy 2.0"
-		const [wx20, wy20] = walker1400CoordToSimba2000(wx, wy, isNpc ? "npc" : "object")
-		copy20Btn.addEventListener("click", () => {
-			copyToClipboard(`[${wx20}, ${wy20}]`, this.opts.notify, `2.0 [${wx20}, ${wy20}]`)
-		})
+			const copy20Btn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
+			copy20Btn.type = "button"
+			copy20Btn.textContent = "Copy 2.0"
+			const [wx20, wy20] = walker1400CoordToSimba2000(wx, wy, isNpc ? "npc" : "object")
+			copy20Btn.addEventListener("click", () => {
+				copyToClipboard(`[${wx20}, ${wy20}]`, this.opts.notify, `2.0 [${wx20}, ${wy20}]`)
+			})
 
-		acts.append(copy14Btn, copy20Btn)
+			acts.append(copy14Btn, copy20Btn)
+		}
 		el.append(header, meta, acts)
 		el.classList.add("is-visible")
 	}
@@ -4089,6 +4376,7 @@ export class SimbaWorkbench {
 		const el = this.quickInspectorEl
 		if (!el) return
 
+		const isOsrs = this.isOsrsMode()
 		const w14 = gameTileToWalker1400(gx, gy, plane)
 		const w20 = gameTileToSimba2000(gx, gy, plane)
 		const activeCoord = this.simbaVersion === "2.0" ? w20 : w14
@@ -4118,7 +4406,9 @@ export class SimbaWorkbench {
 		header.append(badge, title, colPill, closeBtn)
 
 		const meta = this.el("div", "v3d-qi-meta")
-		meta.textContent = `Walker (${this.simbaVersion}) [${activeCoord.x}, ${activeCoord.y}] · Height ${height.toFixed(2)}`
+		meta.textContent = isOsrs
+			? `Region ${tileToRegionId(gx, gy)} (${gx >> 6}, ${gy >> 6}) · Height ${height.toFixed(2)}`
+			: `Walker (${this.simbaVersion}) [${activeCoord.x}, ${activeCoord.y}] · Height ${height.toFixed(2)}`
 
 		const acts = this.el("div", "v3d-qi-actions")
 
@@ -4130,21 +4420,42 @@ export class SimbaWorkbench {
 			this.opts.viewer.focusTile(gx, gy, plane)
 		})
 
-		const copy14Btn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
-		copy14Btn.type = "button"
-		copy14Btn.textContent = "Copy 1.4"
-		copy14Btn.addEventListener("click", () => {
-			copyToClipboard(`[${w14.x}, ${w14.y}]`, this.opts.notify, `1.4 [${w14.x}, ${w14.y}]`)
-		})
+		if (isOsrs) {
+			const copyTileBtn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
+			copyTileBtn.type = "button"
+			copyTileBtn.textContent = "Copy Tile"
+			copyTileBtn.addEventListener("click", () => {
+				const bare = `${gx}, ${gy}, ${plane}`
+				copyToClipboard(bare, this.opts.notify, bare)
+			})
+			acts.append(focusBtn, copyTileBtn)
+			if (this.osrsFormat !== "plain") {
+				const copyFmtBtn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
+				copyFmtBtn.type = "button"
+				copyFmtBtn.textContent = `Copy ${OSRS_FORMAT_LABELS[this.osrsFormat]}`
+				copyFmtBtn.addEventListener("click", () => {
+					const formatted = formatOsrsTile(gx, gy, plane, this.osrsFormat)
+					copyToClipboard(formatted, this.opts.notify, formatted)
+				})
+				acts.append(copyFmtBtn)
+			}
+		} else {
+			const copy14Btn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
+			copy14Btn.type = "button"
+			copy14Btn.textContent = "Copy 1.4"
+			copy14Btn.addEventListener("click", () => {
+				copyToClipboard(`[${w14.x}, ${w14.y}]`, this.opts.notify, `1.4 [${w14.x}, ${w14.y}]`)
+			})
 
-		const copy20Btn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
-		copy20Btn.type = "button"
-		copy20Btn.textContent = "Copy 2.0"
-		copy20Btn.addEventListener("click", () => {
-			copyToClipboard(`[${w20.x}, ${w20.y}]`, this.opts.notify, `2.0 [${w20.x}, ${w20.y}]`)
-		})
+			const copy20Btn = this.el("button", "v3d-btn v3d-btn-xs") as HTMLButtonElement
+			copy20Btn.type = "button"
+			copy20Btn.textContent = "Copy 2.0"
+			copy20Btn.addEventListener("click", () => {
+				copyToClipboard(`[${w20.x}, ${w20.y}]`, this.opts.notify, `2.0 [${w20.x}, ${w20.y}]`)
+			})
 
-		acts.append(focusBtn, copy14Btn, copy20Btn)
+			acts.append(focusBtn, copy14Btn, copy20Btn)
+		}
 		el.append(header, meta, acts)
 		el.classList.add("is-visible")
 	}
@@ -4776,11 +5087,16 @@ export class SimbaWorkbench {
 		}
 
 		const copyGroundTileCoord = (tileGx: number, tileGy: number, plane: number) => {
-			const pt =
-				this.simbaVersion === "2.0"
-					? gameTileToSimba2000(tileGx, tileGy, plane)
-					: gameTileToWalker1400(tileGx, tileGy, plane)
-			const copystr = `[${pt.x}, ${pt.y}]`
+			let copystr: string
+			if (this.isOsrsMode()) {
+				copystr = `${tileGx}, ${tileGy}, ${plane}`
+			} else {
+				const pt =
+					this.simbaVersion === "2.0"
+						? gameTileToSimba2000(tileGx, tileGy, plane)
+						: gameTileToWalker1400(tileGx, tileGy, plane)
+				copystr = `[${pt.x}, ${pt.y}]`
+			}
 			if (navigator.clipboard) {
 				navigator.clipboard.writeText(copystr).then(
 					() => this.opts.notify?.(`Copied to clipboard: ${copystr}`),

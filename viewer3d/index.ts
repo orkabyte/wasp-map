@@ -15,6 +15,7 @@ import {
 	type SharedLayerState,
 	type SimbaVersion
 } from "./ui/workbench"
+import type { OsrsExportFormat } from "./simba/osrs-format"
 
 export {
 	ARCHIVE_BASE,
@@ -198,6 +199,7 @@ export interface Mount3DViewerOptions {
 	initialPlane?: number
 	initialView?: "2d" | "split" | "3d"
 	initialSimbaVersion?: SimbaVersion
+	initialOsrsFormat?: OsrsExportFormat
 	initialShareToken?: string | null
 	syncBus?: SyncBusLike
 	notify?: (message: string) => void
@@ -420,6 +422,10 @@ export async function mount3DViewer(
 		onSimbaVersionChange: (version) => {
 			emitBus(options.syncBus, "simba-version-change", { version, source: "3d" })
 		},
+		initialOsrsFormat: options.initialOsrsFormat ?? "plain",
+		onOsrsFormatChange: (format) => {
+			emitBus(options.syncBus, "osrs-format-change", { format, source: "3d" })
+		},
 		onAreaDraw3D: (ev: AreaDraw3DEvent) => {
 			emitBus(options.syncBus, "area-draw-3d", ev)
 		},
@@ -547,8 +553,14 @@ export async function mount3DViewer(
 
 	const onSimbaVersionChange = (ev: Event) => {
 		const d = (ev as CustomEvent<{ version?: SimbaVersion; source?: string }>).detail
-		if (!d || d.source === "3d" || (d.version !== "1.4" && d.version !== "2.0")) return
+		if (!d || d.source === "3d" || (d.version !== "1.4" && d.version !== "2.0" && d.version !== "osrs")) return
 		workbench.setSimbaVersion(d.version, false)
+	}
+
+	const onOsrsFormatChange = (ev: Event) => {
+		const d = (ev as CustomEvent<{ format?: OsrsExportFormat; source?: string }>).detail
+		if (!d || d.source === "3d" || !d.format) return
+		workbench.setOsrsFormat(d.format, false)
 	}
 
 	const onAreaDrawState = (ev: Event) => {
@@ -599,6 +611,7 @@ export async function mount3DViewer(
 		options.syncBus?.removeEventListener("layer-change", onLayerChange)
 		options.syncBus?.removeEventListener("select-entity-3d", onSelectEntity3D)
 		options.syncBus?.removeEventListener("simba-version-change", onSimbaVersionChange)
+		options.syncBus?.removeEventListener("osrs-format-change", onOsrsFormatChange)
 		options.syncBus?.removeEventListener("area-draw-state", onAreaDrawState)
 		options.syncBus?.removeEventListener("area-tiles-toggle", onAreaTilesToggle)
 		options.syncBus?.removeEventListener("transport-jump-2d", onTransportJump2D)
@@ -618,6 +631,7 @@ export async function mount3DViewer(
 	options.syncBus?.addEventListener("layer-change", onLayerChange)
 	options.syncBus?.addEventListener("select-entity-3d", onSelectEntity3D)
 	options.syncBus?.addEventListener("simba-version-change", onSimbaVersionChange)
+	options.syncBus?.addEventListener("osrs-format-change", onOsrsFormatChange)
 	options.syncBus?.addEventListener("area-draw-state", onAreaDrawState)
 	options.syncBus?.addEventListener("area-tiles-toggle", onAreaTilesToggle)
 	options.syncBus?.addEventListener("transport-jump-2d", onTransportJump2D)

@@ -165,4 +165,34 @@ describe("area selection math & snippets", () => {
 		expect(isTileWalkableBlocked(CollisionFlag.FLOOR_DECORATION)).toBe(true)
 		expect(isTileWalkableBlocked(CollisionFlag.WALL_NORTH | CollisionFlag.OBJECT)).toBe(true)
 	})
+
+	test("formatAreaSnippets supports native OSRS mode across plain, runelite, json, and lua formats", () => {
+		const sel = {
+			mode: "box" as const,
+			plane: 2,
+			vertices: [
+				[3208, 3218],
+				[3210, 3218],
+				[3210, 3220],
+				[3208, 3220]
+			] as [number, number][],
+			bounds: { minX: 3208, minY: 3218, maxX: 3210, maxY: 3220 }
+		}
+
+		const plain = formatAreaSnippets(sel, "osrs", "plain")
+		expect(plain.box).toBe("3208, 3218, 3209, 3219, 2")
+		expect(plain.chunk14).toBe("Region 12850 (50, 50, plane 2)")
+		expect(plain.includedCount).toBe(4)
+
+		const rl = formatAreaSnippets(sel, "osrs", "runelite")
+		expect(rl.box).toBe("new WorldArea(3208, 3218, 2, 2, 2)")
+		expect(rl.center).toBe("new WorldPoint(3209, 3219, 2)")
+		expect(rl.coords).toContain("new WorldPoint(3208, 3218, 2)")
+
+		const js = formatAreaSnippets(sel, "osrs", "json")
+		expect(JSON.parse(js.box!)).toEqual({ x1: 3208, y1: 3218, x2: 3209, y2: 3219, plane: 2 })
+
+		const lua = formatAreaSnippets(sel, "osrs", "lua")
+		expect(lua.box).toBe("{ x1 = 3208, y1 = 3218, x2 = 3209, y2 = 3219, plane = 2 }")
+	})
 })

@@ -167,4 +167,22 @@ describe("stateless shareable URL state", () => {
 		expect(decoded).not.toBeNull()
 		expect(decoded!.ent).toBeUndefined()
 	})
+
+	test("encodeShareState / decodeShareState round-trips OSRS coord mode and export format", () => {
+		const payload: WorkbenchSharePayload = {
+			v: 1,
+			view: "3d",
+			sv: "osrs",
+			of: "runelite",
+			cam: { gx: 3208, gy: 3220, p: 2, yaw: 0.5, pitch: 0.6 }
+		}
+		const decoded = decodeShareState(encodeShareState(payload))
+		expect(decoded).not.toBeNull()
+		expect(decoded!.sv).toBe("osrs")
+		expect(decoded!.of).toBe("runelite")
+
+		const badFmt = { ...payload, of: "evil" } as unknown as WorkbenchSharePayload
+		const decodedBad = decodeShareState(encodeShareState(badFmt))
+		expect(decodedBad!.of).toBeUndefined()
+	})
 })

@@ -1,6 +1,7 @@
 "use strict"
 
 import "../leaflet.js"
+import { formatOsrsEntity } from "../osrs-format.js"
 
 export default void (function (factory) {
 	var L
@@ -147,13 +148,25 @@ export default void (function (factory) {
 				container.appendChild(params.imgContainer)
 			}
 
-			// V2 Coordinates input
+			// Coordinates input (adapts to Simba 1.4, Simba 2.0, or native OSRS)
+			let coordMode = map && map.getSimbaVersion ? map.getSimbaVersion() : "1.4"
+			let osrsFormat = map && map.getOsrsFormat ? map.getOsrsFormat() : "plain"
+			let plane = params.plane || 0
 			let v2x, v2y
 			if (params.globalX !== undefined && params.globalY !== undefined) {
-				let coords = this.toV2(params.globalX, params.globalY, params.plane || 0)
+				let coords = this.toV2(params.globalX, params.globalY, plane)
 				v2x = coords.v2x
 				v2y = coords.v2y
-				createCoordsInput(container, "[" + v2x + ", " + v2y + "]", map)
+				let displayCoord
+				if (coordMode === "osrs") {
+					displayCoord = `${Math.floor(params.globalX)}, ${Math.floor(params.globalY)}, ${plane}`
+				} else if (coordMode === "2.0" && map && map.tileToSimbaCoord) {
+					let pt20 = map.tileToSimbaCoord(params.globalX, params.globalY, plane, "2.0")
+					displayCoord = `[${pt20.x}, ${pt20.y}]`
+				} else {
+					displayCoord = "[" + v2x + ", " + v2y + "]"
+				}
+				createCoordsInput(container, displayCoord, map)
 			}
 
 			// Side panel (shared by simba and raw)
@@ -202,12 +215,45 @@ export default void (function (factory) {
 			toolbar.className = "popup-builder-toolbar"
 
 			let hasSimba = type === "object" || type === "npc"
-			let simbaText =
-				hasSimba && v2x !== undefined
-					? type === "object"
-						? this.objectSimbaTemplate(params.name || "Unknown", v2x, v2y)
-						: this.npcSimbaTemplate(params.name || "Unknown", v2x, v2y)
-					: null
+			let simbaText = null
+			if (hasSimba && v2x !== undefined) {
+				if (coordMode === "osrs") {
+					let raw = params.rawData || {}
+					let rawActions = Array.isArray(raw.actions) ? raw.actions : []
+					let sizeX =
+						typeof raw.sizeX === "number"
+							? raw.sizeX
+							: Array.isArray(raw.size) && typeof raw.size[0] === "number"
+								? raw.size[0]
+								: undefined
+					let sizeY =
+						typeof raw.sizeY === "number"
+							? raw.sizeY
+							: Array.isArray(raw.size) && typeof raw.size[1] === "number"
+								? raw.size[1]
+								: undefined
+					simbaText = formatOsrsEntity(
+						{
+							kind: type,
+							name: params.name || "Unknown",
+							id: typeof raw.id === "number" ? raw.id : undefined,
+							x: params.globalX,
+							y: params.globalY,
+							plane,
+							sizeX,
+							sizeY,
+							orientation: typeof raw.rotation === "number" ? raw.rotation : undefined,
+							actions: rawActions
+						},
+						osrsFormat
+					)
+				} else {
+					simbaText =
+						type === "object"
+							? this.objectSimbaTemplate(params.name || "Unknown", v2x, v2y)
+							: this.npcSimbaTemplate(params.name || "Unknown", v2x, v2y)
+				}
+			}
 			let rawText = params.rawData ? rawDataText(params.rawData) : null
 
 			// WIKI button
@@ -225,13 +271,13 @@ export default void (function (factory) {
 				toolbar.appendChild(wikiBtn)
 			}
 
-			// SIMBA 1.4 button (npc/object only)
+			// SIMBA 1.4 / OSRS button (npc/object only)
 			let simbaBtn = null
 			if (hasSimba && simbaText) {
 				simbaBtn = document.createElement("button")
 				simbaBtn.className = "popup-builder-toolbar-btn"
 				simbaBtn.setAttribute("type", "button")
-				simbaBtn.textContent = "SIMBA 1.4"
+				simbaBtn.textContent = coordMode === "osrs" ? "OSRS" : "SIMBA 1.4"
 				simbaBtn.dataset.panel = "simba"
 				toolbar.appendChild(simbaBtn)
 			}

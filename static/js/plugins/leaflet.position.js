@@ -1,4 +1,5 @@
 import "../leaflet.js"
+import { tileToRegionId } from "../osrs-format.js"
 ;(function (factory) {
 	var L
 	if (typeof define === "function" && define.amd) {
@@ -125,13 +126,15 @@ import "../leaflet.js"
 			}
 			this._panelOpen = true
 			this._panelMode = mode
+			var isOsrs = this._map && this._map.getSimbaVersion && this._map.getSimbaVersion() === "osrs"
 			if (mode === "chunk") {
-				this._label.textContent = "Go to chunk:"
-				this._input.placeholder = "chunkX, chunkY"
+				this._label.textContent = isOsrs ? "Go to region:" : "Go to chunk:"
+				this._input.placeholder = isOsrs ? "regionId or cx, cy" : "chunkX, chunkY"
 			} else {
 				this._label.textContent = "Go to tile:"
-				this._input.placeholder = "x, y"
+				this._input.placeholder = isOsrs ? "x, y[, plane]" : "x, y"
 			}
+			this._boxInput.placeholder = isOsrs ? "x1, y1, x2, y2[, plane]" : "x1, y1, x2, y2"
 			this._input.value = ""
 			L.DomUtil.addClass(this._panel, "visible")
 			this._input.focus()
@@ -141,29 +144,57 @@ import "../leaflet.js"
 			var input = this._input.value
 			if (input) {
 				var destination
+				var isOsrs = this._map && this._map.getSimbaVersion && this._map.getSimbaVersion() === "osrs"
 				if (this._panelMode === "chunk") {
 					var numbers = input.match(/\d+/g)
-					if (!numbers || numbers.length < 2) return
+					if (!numbers || numbers.length < 1) return
 					var nums = numbers.map(Number)
-					destination = {
-						plane: this._map.getPlane(),
-						globalX: nums[0] * 64 + 32,
-						globalY: nums[1] * 64 + 32
+					if (isOsrs && nums.length === 1) {
+						var rx = (nums[0] >> 8) & 0xff
+						var ry = nums[0] & 0xff
+						destination = {
+							plane: this._map.getPlane(),
+							globalX: rx * 64 + 32,
+							globalY: ry * 64 + 32
+						}
+					} else {
+						if (nums.length < 2) return
+						var targetPlane =
+							isOsrs && nums.length >= 3 && nums[2] >= 0 && nums[2] <= 3
+								? Math.round(nums[2])
+								: this._map.getPlane()
+						destination = {
+							plane: targetPlane,
+							globalX: nums[0] * 64 + 32,
+							globalY: nums[1] * 64 + 32
+						}
 					}
 				} else {
 					var numbers = input.match(/-?\d+/g)
 					if (!numbers || numbers.length < 2) return
 					var nums = numbers.map(Number)
-					var tile = this._map.simbaCoordToTile
-						? this._map.simbaCoordToTile(nums[0], nums[1], this._map.getPlane())
-						: {
-								x: (nums[0] + 4096 - 13056 * this._map.getPlane()) / 4,
-								y: (50430 - nums[1]) / 4
-							}
-					destination = {
-						plane: this._map.getPlane(),
-						globalX: tile.x,
-						globalY: tile.y
+					if (isOsrs) {
+						var targetPlane =
+							nums.length >= 3 && nums[2] >= 0 && nums[2] <= 3
+								? Math.round(nums[2])
+								: this._map.getPlane()
+						destination = {
+							plane: targetPlane,
+							globalX: nums[0],
+							globalY: nums[1]
+						}
+					} else {
+						var tile = this._map.simbaCoordToTile
+							? this._map.simbaCoordToTile(nums[0], nums[1], this._map.getPlane())
+							: {
+									x: (nums[0] + 4096 - 13056 * this._map.getPlane()) / 4,
+									y: (50430 - nums[1]) / 4
+								}
+						destination = {
+							plane: this._map.getPlane(),
+							globalX: tile.x,
+							globalY: tile.y
+						}
 					}
 				}
 				if (this.validateCoordinate(destination)) {
@@ -194,6 +225,43 @@ import "../leaflet.js"
 				y1 = nums[1],
 				x2 = nums[2],
 				y2 = nums[3]
+			var isOsrs = this._map && this._map.getSimbaVersion && this._map.getSimbaVersion() === "osrs"
+			if (isOsrs) {
+				var targetPlane =
+					nums.length >= 5 && nums[4] >= 0 && nums[4] <= 3
+						? Math.round(nums[4])
+						: this._map.getPlane()
+				var destination = {
+					plane: targetPlane,
+					globalX: (x1 + x2) / 2,
+					globalY: (y1 + y2) / 2
+				}
+				if (this.validateCoordinate(destination)) {
+					this.panMap(destination)
+					this._map.fire("gotobox", {
+						osrsTiles: {
+							x1: Math.min(x1, x2),
+							y1: Math.min(y1, y2),
+							x2: Math.max(x1, x2),
+							y2: Math.max(y1, y2),
+							plane: targetPlane
+						}
+					})
+					this._boxInput.value = ""
+					this._panelOpen = false
+					this._panelMode = null
+					L.DomUtil.removeClass(this._panel, "visible")
+				} else {
+					console.error(
+						input,
+						"was parsed as center",
+						destination.globalX,
+						destination.globalY,
+						"which is not a valid coordinate."
+					)
+				}
+				return
+			}
 			var centerX = (x1 + x2) / 2
 			var centerY = (y1 + y2) / 2
 			var tile = this._map.simbaCoordToTile
@@ -361,14 +429,24 @@ import "../leaflet.js"
 			this.globalY = Math.floor(position.lat)
 			let chunk = this.convert(this.globalX, this.globalY)
 
-			this._chunkBox.textContent = "Chunk(" + chunk.chunkX + ", " + chunk.chunkY + ", " + this._map._plane + ")"
-			let pt = this._map.tileToSimbaCoord
-				? this._map.tileToSimbaCoord(this.globalX, this.globalY, this._map._plane)
-				: {
-						x: this.globalX * 4 - 4096 + 13056 * this._map._plane,
-						y: 50430 - this.globalY * 4
-					}
-			this._tileBox.textContent = "[" + pt.x + ", " + pt.y + "]"
+			let ver = this._map.getSimbaVersion ? this._map.getSimbaVersion() : "1.4"
+			if (ver === "osrs") {
+				let regionId = tileToRegionId(this.globalX, this.globalY)
+				this._chunkBox.textContent =
+					"Region " + regionId + " (" + chunk.chunkX + ", " + chunk.chunkY + ")"
+				this._tileBox.textContent =
+					"(" + this.globalX + ", " + this.globalY + ", " + this._map._plane + ")"
+			} else {
+				this._chunkBox.textContent =
+					"Chunk(" + chunk.chunkX + ", " + chunk.chunkY + ", " + this._map._plane + ")"
+				let pt = this._map.tileToSimbaCoord
+					? this._map.tileToSimbaCoord(this.globalX, this.globalY, this._map._plane)
+					: {
+							x: this.globalX * 4 - 4096 + 13056 * this._map._plane,
+							y: 50430 - this.globalY * 4
+						}
+				this._tileBox.textContent = "[" + pt.x + ", " + pt.y + "]"
+			}
 
 			const zoom = this._map.getZoom()
 			if (zoom < 1) {

@@ -5,6 +5,15 @@ import {
 	SIMBA2_PLANE_X_OFFSET,
 	WALKER_ORIGIN_X
 } from "./coords"
+import {
+	formatOsrsBox,
+	formatOsrsCircle,
+	formatOsrsRegionSummary,
+	formatOsrsTile,
+	formatOsrsTileList,
+	type CoordMode,
+	type OsrsExportFormat
+} from "./osrs-format"
 
 export interface ComputedAreaTiles {
 	/** Integer OSRS tiles `[gx, gy]` completely inside the selection (included in Simba `Coords`). */
@@ -289,12 +298,86 @@ export function closestPointOnSegment2D(
 	return { x, y, distSq: (px - x) ** 2 + (py - y) ** 2, t }
 }
 
-/** Formats Simba 1.4 / 2.0 `Chunk`, `Box`, `Vertices`, and `Coords` snippets matching 2D `leaflet.rect.js`. */
+/** Formats Simba 1.4 / 2.0 / native OSRS `Chunk`/`Region`, `Box`, `Vertices`, and `Coords` snippets matching 2D `leaflet.rect.js`. */
 export function formatAreaSnippets(
 	sel: AreaSelectionPayload,
-	simbaVersion: "1.4" | "2.0"
+	simbaVersion: CoordMode,
+	osrsFormat: OsrsExportFormat = "plain"
 ): FormattedAreaSnippets {
 	const plane = sel.plane | 0
+	if (simbaVersion === "osrs") {
+		const [centGx, centGy] = areaSelectionCentroid(sel)
+		const center = formatOsrsTile(centGx, centGy, plane, osrsFormat)
+		const regionSummary = formatOsrsRegionSummary(sel.bounds, plane)
+
+		let box: string | undefined
+		let circle: string | undefined
+		let radiusPx: number | undefined
+		let radiusTiles: number | undefined
+		let vertices: string
+		if (sel.mode === "box") {
+			const tx1 = Math.floor(sel.bounds.minX)
+			const tx2 = Math.max(tx1, Math.ceil(sel.bounds.maxX) - 1)
+			const ty1 = Math.floor(sel.bounds.minY)
+			const ty2 = Math.max(ty1, Math.ceil(sel.bounds.maxY) - 1)
+			box = formatOsrsBox(tx1, ty1, tx2, ty2, plane, osrsFormat)
+			vertices = formatOsrsTileList(
+				[
+					[tx1, ty2],
+					[tx2, ty2],
+					[tx2, ty1],
+					[tx1, ty1]
+				],
+				plane,
+				osrsFormat
+			)
+		} else if (sel.mode === "circle") {
+			radiusTiles =
+				typeof sel.radiusTiles === "number"
+					? sel.radiusTiles
+					: Math.max(sel.bounds.maxX - sel.bounds.minX, sel.bounds.maxY - sel.bounds.minY) * 0.5
+			radiusPx = Math.max(1, Math.round(radiusTiles * 4))
+			circle = formatOsrsCircle(Math.floor(centGx), Math.floor(centGy), Math.max(1, Math.round(radiusTiles)), plane, osrsFormat)
+			vertices = formatOsrsTileList(
+				sel.vertices.map(([vx, vy]) => [Math.floor(vx), Math.floor(vy)]),
+				plane,
+				osrsFormat
+			)
+		} else {
+			vertices = formatOsrsTileList(
+				sel.vertices.map(([vx, vy]) => [Math.floor(vx), Math.floor(vy)]),
+				plane,
+				osrsFormat
+			)
+		}
+
+		const tiles = computeAreaTiles(sel, 50_000)
+		let coords: string
+		if (tiles.truncated) {
+			coords = "Area too large (>50,000 tiles)"
+		} else {
+			const sorted = tiles.included
+				.slice()
+				.sort((a, b) => b[1] - a[1] || a[0] - b[0])
+			coords = formatOsrsTileList(sorted, plane, osrsFormat)
+		}
+
+		return {
+			chunk14: regionSummary,
+			chunk20: regionSummary,
+			box,
+			circle,
+			radiusPx,
+			radiusTiles,
+			center,
+			vertices,
+			coords,
+			includedCount: tiles.included.length,
+			excludedCount: tiles.excluded.length,
+			truncated: tiles.truncated
+		}
+	}
+
 	const xOff = simbaVersion === "2.0" ? SIMBA2_PLANE_X_OFFSET * plane : PLANE_X_OFFSET * plane
 	const originX = simbaVersion === "2.0" ? 0 : WALKER_ORIGIN_X
 	const toGlobal = (gx: number, gy: number): [number, number] => [

@@ -21,10 +21,16 @@ import "../leaflet.js"
 			if (!e.originalEvent || !(e.originalEvent.ctrlKey || e.originalEvent.metaKey)) return
 			let x = Math.floor(e.latlng.lng)
 			let y = Math.floor(e.latlng.lat)
-			let pt = this.tileToSimbaCoord
-				? this.tileToSimbaCoord(x, y, this._plane)
-				: { x: x * 4 - 4096 + 13056 * this._plane, y: 50430 - y * 4 }
-			let copystr = `[${pt.x}, ${pt.y}]`
+			let ver = this.getSimbaVersion ? this.getSimbaVersion() : "1.4"
+			let copystr
+			if (ver === "osrs") {
+				copystr = `${x}, ${y}, ${this._plane}`
+			} else {
+				let pt = this.tileToSimbaCoord
+					? this.tileToSimbaCoord(x, y, this._plane)
+					: { x: x * 4 - 4096 + 13056 * this._plane, y: 50430 - y * 4 }
+				copystr = `[${pt.x}, ${pt.y}]`
+			}
 			navigator.clipboard.writeText(copystr).then(
 				() => this.addMessage(`Copied to clipboard: ${copystr}`),
 				() => console.error("Cannot copy text to clipboard")

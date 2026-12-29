@@ -1,5 +1,14 @@
 import "../leaflet.js"
 import "./leaflet.displays.js"
+import {
+	OSRS_FORMATS,
+	OSRS_FORMAT_LABELS,
+	formatOsrsBox,
+	formatOsrsCircle,
+	formatOsrsRegionSummary,
+	formatOsrsTile,
+	formatOsrsTileList
+} from "../osrs-format.js"
 
 export default void (function (factory) {
 	var L
@@ -1158,7 +1167,7 @@ export default void (function (factory) {
 			map._ctrlDragManaged = true
 
 			map.on("gotobox", this._onGotoBox, this)
-			map.on("simbaversionchange planechange", this._onCoordContextChange, this)
+			map.on("simbaversionchange osrsformatchange planechange", this._onCoordContextChange, this)
 			map.on("layeradd layerremove", this._onMapLayerChange, this)
 			map.on("collisionready", this._onCollisionDataReady, this)
 			map.on("areadraw3d", this._onAreaDraw3D, this)
@@ -1175,7 +1184,7 @@ export default void (function (factory) {
 		onRemove: function (map) {
 			map._ctrlDragManaged = false
 			map.off("gotobox", this._onGotoBox, this)
-			map.off("simbaversionchange planechange", this._onCoordContextChange, this)
+			map.off("simbaversionchange osrsformatchange planechange", this._onCoordContextChange, this)
 			map.off("layeradd layerremove", this._onMapLayerChange, this)
 			map.off("collisionready", this._onCollisionDataReady, this)
 			map.off("areadraw3d", this._onAreaDraw3D, this)
@@ -1189,6 +1198,21 @@ export default void (function (factory) {
 
 		_getSimbaVersion: function () {
 			return this._map && this._map.getSimbaVersion ? this._map.getSimbaVersion() : "1.4"
+		},
+
+		_isOsrsMode: function () {
+			return this._getSimbaVersion() === "osrs"
+		},
+
+		_getOsrsFormat: function () {
+			return this._map && this._map.getOsrsFormat ? this._map.getOsrsFormat() : "plain"
+		},
+
+		_selectedToOsrsTiles: function (coordsSource) {
+			return coordsSource.map((t) => [
+				Math.floor((t[0] + 4096) / 4),
+				Math.floor((50430 - t[1]) / 4) - 1
+			])
 		},
 
 		_getXOffset: function () {
@@ -1388,10 +1412,15 @@ export default void (function (factory) {
 			if (!map || !rawLatLng) return
 			const x = Math.floor(rawLatLng.lng)
 			const y = Math.floor(rawLatLng.lat)
-			const pt = map.tileToSimbaCoord
-				? map.tileToSimbaCoord(x, y, map._plane)
-				: { x: x * 4 - 4096 + 13056 * map._plane, y: 50430 - y * 4 }
-			const copystr = `[${pt.x}, ${pt.y}]`
+			let copystr
+			if (this._isOsrsMode()) {
+				copystr = `${x}, ${y}, ${map._plane}`
+			} else {
+				const pt = map.tileToSimbaCoord
+					? map.tileToSimbaCoord(x, y, map._plane)
+					: { x: x * 4 - 4096 + 13056 * map._plane, y: 50430 - y * 4 }
+				copystr = `[${pt.x}, ${pt.y}]`
+			}
 			navigator.clipboard.writeText(copystr).then(
 				() => map.addMessage(`Copied to clipboard: ${copystr}`),
 				() => console.error("Cannot copy text to clipboard")
@@ -1617,6 +1646,29 @@ export default void (function (factory) {
 			// --- 2. Live stats badges ---
 			this._statsBar = L.DomUtil.create("div", "area-stats-bar", container)
 
+			// --- 2b. OSRS Export Format selector (shown only in OSRS mode) ---
+			this._osrsFmtBar = L.DomUtil.create("div", "osrs-fmt-bar", container)
+			this._osrsFmtBar.setAttribute("role", "group")
+			this._osrsFmtBar.setAttribute("aria-label", "OSRS export format")
+			this._osrsFmtButtons = {}
+			const initialFmt = this._getOsrsFormat()
+			for (const fmtId of OSRS_FORMATS) {
+				const fbtn = L.DomUtil.create("button", "osrs-fmt-btn", this._osrsFmtBar)
+				fbtn.setAttribute("type", "button")
+				fbtn.textContent = OSRS_FORMAT_LABELS[fmtId]
+				fbtn.dataset.osrsFormat = fmtId
+				if (fmtId === initialFmt) L.DomUtil.addClass(fbtn, "is-active")
+				fbtn.setAttribute("aria-pressed", fmtId === initialFmt ? "true" : "false")
+				L.DomEvent.on(fbtn, "click", (e) => {
+					L.DomEvent.stopPropagation(e)
+					if (this._map && this._map.setOsrsFormat) {
+						this._map.setOsrsFormat(fmtId, "2d")
+					}
+				})
+				this._osrsFmtButtons[fmtId] = fbtn
+			}
+			this._osrsFmtBar.hidden = !this._isOsrsMode()
+
 			// --- 3. Upfront ready-to-paste outputs (always-visible Copy buttons) ---
 			let outputs = L.DomUtil.create("div", "area-outputs", container)
 
@@ -1704,7 +1756,7 @@ export default void (function (factory) {
 			this._editSummary.textContent = "Edit Bounds"
 
 			const bindAreaWheel = (targetEl, inp, applyNext) => {
-				const hint = "Scroll: ±4 px (1 tile) · Ctrl+Scroll: ±1 px · Type exact value"
+				const hint = "Scroll to adjust value · Type exact value"
 				inp.title = hint
 				if (targetEl !== inp) targetEl.title = hint
 				targetEl.addEventListener(
@@ -1715,7 +1767,7 @@ export default void (function (factory) {
 						e.stopPropagation()
 						const cur = Math.round(Number(inp.value))
 						if (!Number.isFinite(cur)) return
-						const step = e.ctrlKey || e.metaKey ? 1 : 4
+						const step = this._isOsrsMode() ? 1 : e.ctrlKey || e.metaKey ? 1 : 4
 						const dir = e.deltaY < 0 ? 1 : -1
 						const next = applyNext(cur + dir * step, step, cur)
 						if (next === null || next === cur) return
@@ -1828,6 +1880,7 @@ export default void (function (factory) {
 			this._circleCxInput = cxCell.inp
 			this._circleCyInput = cyCell.inp
 			this._circleRadiusInput = rCell.inp
+			this._circleRadiusLabel = rCell.cell.querySelector(".area-num-lbl")
 			this._circleRadiusInput.setAttribute("min", "1")
 			this._circleRadiusInput.setAttribute("step", "1")
 			for (const [spec, fname] of [
@@ -1931,10 +1984,23 @@ export default void (function (factory) {
 			this._boxEditBody.hidden = this._mode !== "box"
 			this._polyEditBody.hidden = this._mode !== "poly"
 			this._circleEditBody.hidden = this._mode !== "circle"
-			this._arrayCopyBtn.style.display = this._mode === "box" ? "" : "none"
+			const isOsrs = this._isOsrsMode()
+			this._arrayCopyBtn.style.display = this._mode === "box" && !isOsrs ? "" : "none"
+			if (this._osrsFmtBar) {
+				this._osrsFmtBar.hidden = !isOsrs
+				const activeFmt = this._getOsrsFormat()
+				for (const [fid, fbtn] of Object.entries(this._osrsFmtButtons || {})) {
+					const active = fid === activeFmt
+					fbtn.classList.toggle("is-active", active)
+					fbtn.setAttribute("aria-pressed", active ? "true" : "false")
+				}
+			}
+			if (this._circleRadiusLabel) {
+				this._circleRadiusLabel.textContent = isOsrs ? "Radius tiles" : "Radius px"
+			}
 
 			if (this._mode === "box") {
-				this._primaryLabel.textContent = "Box"
+				this._primaryLabel.textContent = isOsrs ? "Area" : "Box"
 				this._editSummary.textContent = "Edit Bounds"
 				this._shortcutHint.textContent =
 					"Ctrl+Click: Copy · Ctrl+Drag: Box · Ctrl+Shift+Click: Polygon · Esc: Clear"
@@ -2033,9 +2099,14 @@ export default void (function (factory) {
 			return pts
 		},
 
-		_updateChunkField: function (chunk) {
+		_updateChunkField: function (chunk, osrsBounds) {
 			const plane = this._map.getPlane()
 			const ver = this._getSimbaVersion()
+			if (ver === "osrs" && osrsBounds) {
+				this._chunkLabel.textContent = "Region"
+				this._chunkField.value = formatOsrsRegionSummary(osrsBounds, plane)
+				return
+			}
 			this._chunkLabel.textContent = `Chunk ${ver}`
 			this._chunkField.value =
 				ver === "2.0"
@@ -2059,6 +2130,29 @@ export default void (function (factory) {
 			if (x1 === null || x2 === null || y1 === null || y2 === null) return
 
 			const activeName = editedFieldName || (document.activeElement && document.activeElement.name)
+			if (this._isOsrsMode()) {
+				if (activeName === "width") {
+					if (width === null || width < 1) return
+					x2 = x1 + Math.max(1, Math.abs(width)) - 1
+				} else if (activeName === "height") {
+					if (height === null || height < 1) return
+					y2 = y1 + Math.max(1, Math.abs(height)) - 1
+				}
+				const minX = Math.min(x1, x2)
+				const maxX = Math.max(x1, x2)
+				const minY = Math.min(y1, y2)
+				const maxY = Math.max(y1, y2)
+				const bounds = L.latLngBounds([
+					[minY, minX],
+					[maxY + 1, maxX + 1]
+				])
+				this._typingSkipField = fromTyping ? document.activeElement : null
+				this.rect.setBounds(bounds)
+				this.updateBox(bounds)
+				this._typingSkipField = null
+				return
+			}
+
 			if (activeName === "width") {
 				if (width === null || width < 1) return
 				x2 = x1 + Math.max(1, Math.abs(width))
@@ -2091,11 +2185,18 @@ export default void (function (factory) {
 			}
 			let cx = parseIntField(this._circleCxInput)
 			let cy = parseIntField(this._circleCyInput)
-			let radiusPx = parseIntField(this._circleRadiusInput)
-			if (cx === null || cy === null || radiusPx === null || radiusPx < 1) return
-			let xOffset = this._getXOffset()
-			let centerLatLng = gameToMap(cx - xOffset, cy)
-			let radiusTiles = Math.max(0.25, radiusPx / 4)
+			let radiusVal = parseIntField(this._circleRadiusInput)
+			if (cx === null || cy === null || radiusVal === null || radiusVal < 1) return
+			let centerLatLng
+			let radiusTiles
+			if (this._isOsrsMode()) {
+				centerLatLng = L.latLng(cy + 0.5, cx + 0.5)
+				radiusTiles = Math.max(1, radiusVal)
+			} else {
+				let xOffset = this._getXOffset()
+				centerLatLng = gameToMap(cx - xOffset, cy)
+				radiusTiles = Math.max(0.25, radiusVal / 4)
+			}
 			this._typingSkipField = fromTyping ? document.activeElement : null
 			this.circle.setCircle(centerLatLng, radiusTiles)
 			this.updateCircle()
@@ -2111,6 +2212,9 @@ export default void (function (factory) {
 				y2: (Math.floor(bounds.getSouth()) >> 6) - 1
 			}
 
+			let isOsrs = this._isOsrsMode()
+			let plane = this._map.getPlane()
+			let osrsFmt = this._getOsrsFormat()
 			let xOffset = this._getXOffset()
 			let global = {
 				x1: Math.round(bounds.getWest() * 4 - 4096 + xOffset),
@@ -2128,22 +2232,54 @@ export default void (function (factory) {
 				if (this._typingSkipField === el) return
 				el.value = val
 			}
-			setField(this.width, width)
-			setField(this.height, height)
-			setField(this.x1, global.x1)
-			setField(this.x2, global.x2)
-			setField(this.y1, global.y1)
-			setField(this.y2, global.y2)
-			this._primaryField.value = `Box(${global.x1}, ${global.y1}, ${global.x2}, ${global.y2})`
-			this._arrayValue = `[${global.x1}, ${global.y1}, ${global.x2}, ${global.y2}]`
-			this._centerField.value = `[${Math.round((global.x1 + global.x2) / 2)}, ${Math.round((global.y1 + global.y2) / 2)}]`
-			this._boxVertices.value = formatVertices([
-				[global.x1, global.y1],
-				[global.x2, global.y1],
-				[global.x2, global.y2],
-				[global.x1, global.y2]
-			])
-			this._updateChunkField(chunk)
+
+			if (isOsrs) {
+				let tx1 = Math.floor(bounds.getWest())
+				let tx2 = Math.max(tx1, Math.ceil(bounds.getEast()) - 1)
+				let ty1 = Math.floor(bounds.getSouth())
+				let ty2 = Math.max(ty1, Math.ceil(bounds.getNorth()) - 1)
+				let tw = tx2 - tx1 + 1
+				let th = ty2 - ty1 + 1
+				let cx = Math.floor((tx1 + tx2) / 2)
+				let cy = Math.floor((ty1 + ty2) / 2)
+				setField(this.width, tw)
+				setField(this.height, th)
+				setField(this.x1, tx1)
+				setField(this.x2, tx2)
+				setField(this.y1, ty1)
+				setField(this.y2, ty2)
+				this._primaryField.value = formatOsrsBox(tx1, ty1, tx2, ty2, plane, osrsFmt)
+				this._arrayValue = `${tx1}, ${ty1}, ${tx2}, ${ty2}, ${plane}`
+				this._centerField.value = formatOsrsTile(cx, cy, plane, osrsFmt)
+				this._boxVertices.value = formatOsrsTileList(
+					[
+						[tx1, ty2],
+						[tx2, ty2],
+						[tx2, ty1],
+						[tx1, ty1]
+					],
+					plane,
+					osrsFmt
+				)
+				this._updateChunkField(chunk, { minX: tx1, maxX: tx2, minY: ty1, maxY: ty2 })
+			} else {
+				setField(this.width, width)
+				setField(this.height, height)
+				setField(this.x1, global.x1)
+				setField(this.x2, global.x2)
+				setField(this.y1, global.y1)
+				setField(this.y2, global.y2)
+				this._primaryField.value = `Box(${global.x1}, ${global.y1}, ${global.x2}, ${global.y2})`
+				this._arrayValue = `[${global.x1}, ${global.y1}, ${global.x2}, ${global.y2}]`
+				this._centerField.value = `[${Math.round((global.x1 + global.x2) / 2)}, ${Math.round((global.y1 + global.y2) / 2)}]`
+				this._boxVertices.value = formatVertices([
+					[global.x1, global.y1],
+					[global.x2, global.y1],
+					[global.x2, global.y2],
+					[global.x1, global.y2]
+				])
+				this._updateChunkField(chunk)
+			}
 
 			let minGx = Math.min(global.x1, global.x2) - xOffset
 			let maxGx = Math.max(global.x1, global.x2) - xOffset
@@ -2162,8 +2298,16 @@ export default void (function (factory) {
 				let { selected, border } = result
 				let { walkable, blocked } = this._classifySelectedTiles(selected)
 				let coordsSource = this._walkableOnly ? walkable : selected
-				let outputTiles = coordsSource.map((t) => [t[0] + xOffset, t[1] + 4])
-				this._coordsField.value = formatVertices(outputTiles)
+				if (isOsrs) {
+					this._coordsField.value = formatOsrsTileList(
+						this._selectedToOsrsTiles(coordsSource),
+						plane,
+						osrsFmt
+					)
+				} else {
+					let outputTiles = coordsSource.map((t) => [t[0] + xOffset, t[1] + 4])
+					this._coordsField.value = formatVertices(outputTiles)
+				}
 				if (border.length > 0 || blocked.length > 0) {
 					this.rect.setStyle({ fillOpacity: 0 })
 					if (!this._tileHighlight._map && this._map) this._tileHighlight.addTo(this._map)
@@ -2214,18 +2358,28 @@ export default void (function (factory) {
 			if (!this.poly) return
 			this._syncModeUi()
 
+			let isOsrs = this._isOsrsMode()
+			let plane = this._map.getPlane()
+			let osrsFmt = this._getOsrsFormat()
 			let latlngs = this.poly.getVertexLatLngs()
 			let gameCoords = latlngs.map((ll) => mapToGame(ll))
 			let xOffset = this._getXOffset()
 
-			this._primaryField.value = formatVertices(
-				gameCoords.map((c) => [Math.round(c.x + xOffset), Math.round(c.y)])
-			)
 			let centroid = polygonCentroidGame(gameCoords)
-			this._centerField.value = `[${Math.round(centroid.x + xOffset)}, ${Math.round(centroid.y)}]`
+			if (isOsrs) {
+				let tileVerts = latlngs.map((ll) => [Math.floor(ll.lng), Math.floor(ll.lat)])
+				this._primaryField.value = formatOsrsTileList(tileVerts, plane, osrsFmt)
+				let centLl = gameToMap(centroid.x, centroid.y)
+				this._centerField.value = formatOsrsTile(centLl.lng, centLl.lat, plane, osrsFmt)
+			} else {
+				this._primaryField.value = formatVertices(
+					gameCoords.map((c) => [Math.round(c.x + xOffset), Math.round(c.y)])
+				)
+				this._centerField.value = `[${Math.round(centroid.x + xOffset)}, ${Math.round(centroid.y)}]`
+			}
 			this._editSummary.textContent = `Edit Vertices (${gameCoords.length})`
 
-			this._updateVertexList(gameCoords, xOffset)
+			this._updateVertexList(gameCoords, xOffset, latlngs)
 
 			let result = computeTilesInPolygon(gameCoords)
 			if (result === null) {
@@ -2239,8 +2393,16 @@ export default void (function (factory) {
 				let { selected, border } = result
 				let { walkable, blocked } = this._classifySelectedTiles(selected)
 				let coordsSource = this._walkableOnly ? walkable : selected
-				let outputTiles = coordsSource.map((t) => [t[0] + xOffset, t[1] + 4])
-				this._coordsField.value = formatVertices(outputTiles)
+				if (isOsrs) {
+					this._coordsField.value = formatOsrsTileList(
+						this._selectedToOsrsTiles(coordsSource),
+						plane,
+						osrsFmt
+					)
+				} else {
+					let outputTiles = coordsSource.map((t) => [t[0] + xOffset, t[1] + 4])
+					this._coordsField.value = formatVertices(outputTiles)
+				}
 				this._tileHighlight.setTiles(walkable, border, blocked, this._walkableOnly)
 				let badges = [
 					{ text: `${gameCoords.length}v`, cls: "is-meta" },
@@ -2288,7 +2450,13 @@ export default void (function (factory) {
 				x2: (((maxX + 4096) / 4) >> 6) + 1,
 				y2: (((50430 - maxY) / 4) >> 6) - 1
 			}
-			this._updateChunkField(chunk)
+			let osrsPolyBounds = {
+				minX: (minX + 4096) / 4,
+				maxX: (maxX + 4096) / 4,
+				minY: (50430 - maxY) / 4,
+				maxY: (50430 - minY) / 4
+			}
+			this._updateChunkField(chunk, osrsPolyBounds)
 
 			this._emitSelection()
 		},
@@ -2297,6 +2465,9 @@ export default void (function (factory) {
 			if (!this.circle) return
 			this._syncModeUi()
 
+			let isOsrs = this._isOsrsMode()
+			let plane = this._map.getPlane()
+			let osrsFmt = this._getOsrsFormat()
 			let data = this.circle.getCircleData()
 			this._circleData = data
 			let centerGame = mapToGame(data.center)
@@ -2304,36 +2475,63 @@ export default void (function (factory) {
 			let cx = Math.round(centerGame.x + xOffset)
 			let cy = Math.round(centerGame.y)
 			let radiusPx = Math.max(1, Math.round(data.radiusTiles * 4))
+			let radiusTilesInt = Math.max(1, Math.round(data.radiusTiles))
 			let radiusTilesDisplay = Number((radiusPx / 4).toFixed(2))
 			let ver = this._getSimbaVersion()
 
-			this._primaryField.value =
-				ver === "2.0" ? `TCircle.Create(${cx}, ${cy}, ${radiusPx})` : `[${cx}, ${cy}, ${radiusPx}]`
-			this._centerField.value = `[${cx}, ${cy}]`
-			if (this._typingSkipField !== this._circleCxInput) this._circleCxInput.value = cx
-			if (this._typingSkipField !== this._circleCyInput) this._circleCyInput.value = cy
-			if (this._typingSkipField !== this._circleRadiusInput) this._circleRadiusInput.value = radiusPx
+			if (isOsrs) {
+				let tileCx = Math.floor(data.center.lng)
+				let tileCy = Math.floor(data.center.lat)
+				this._primaryField.value = formatOsrsCircle(tileCx, tileCy, radiusTilesInt, plane, osrsFmt)
+				this._centerField.value = formatOsrsTile(tileCx, tileCy, plane, osrsFmt)
+				if (this._typingSkipField !== this._circleCxInput) this._circleCxInput.value = tileCx
+				if (this._typingSkipField !== this._circleCyInput) this._circleCyInput.value = tileCy
+				if (this._typingSkipField !== this._circleRadiusInput)
+					this._circleRadiusInput.value = radiusTilesInt
+			} else {
+				this._primaryField.value =
+					ver === "2.0" ? `TCircle.Create(${cx}, ${cy}, ${radiusPx})` : `[${cx}, ${cy}, ${radiusPx}]`
+				this._centerField.value = `[${cx}, ${cy}]`
+				if (this._typingSkipField !== this._circleCxInput) this._circleCxInput.value = cx
+				if (this._typingSkipField !== this._circleCyInput) this._circleCyInput.value = cy
+				if (this._typingSkipField !== this._circleRadiusInput) this._circleRadiusInput.value = radiusPx
+			}
 
 			let result = computeTilesInCircle(centerGame, radiusPx)
 			if (result === null) {
 				this._coordsField.value = "Area too large (>50,000 tiles)"
 				this._tileHighlight.setTiles([], [])
 				this._renderStats([
-					{ text: `r = ${radiusPx} px (${radiusTilesDisplay}t)`, cls: "is-meta" },
+					{
+						text: isOsrs ? `r = ${radiusTilesInt} tiles` : `r = ${radiusPx} px (${radiusTilesDisplay}t)`,
+						cls: "is-meta"
+					},
 					{ text: ">50k tiles", cls: "is-exc" }
 				])
 			} else {
 				let { selected, border } = result
 				let { walkable, blocked } = this._classifySelectedTiles(selected)
 				let coordsSource = this._walkableOnly ? walkable : selected
-				let outputTiles = coordsSource.map((t) => [t[0] + xOffset, t[1] + 4])
-				this._coordsField.value = formatVertices(outputTiles)
+				if (isOsrs) {
+					this._coordsField.value = formatOsrsTileList(
+						this._selectedToOsrsTiles(coordsSource),
+						plane,
+						osrsFmt
+					)
+				} else {
+					let outputTiles = coordsSource.map((t) => [t[0] + xOffset, t[1] + 4])
+					this._coordsField.value = formatVertices(outputTiles)
+				}
 				this._tileHighlight.setTiles(walkable, border, blocked, this._walkableOnly)
 				let badges = [
 					{
-						text: `r = ${radiusPx} px (${radiusTilesDisplay}t)`,
+						text: isOsrs
+							? `r = ${radiusTilesInt} tiles`
+							: `r = ${radiusPx} px (${radiusTilesDisplay}t)`,
 						cls: "is-meta",
-						title: "Radius in Simba walker pixels (1 tile = 4 px)"
+						title: isOsrs
+							? "Radius in native OSRS tiles"
+							: "Radius in Simba walker pixels (1 tile = 4 px)"
 					},
 					{
 						text: this._walkableOnly ? `${walkable.length} walkable` : `${selected.length} included`,
@@ -2369,7 +2567,7 @@ export default void (function (factory) {
 				x2: (Math.floor(maxX) >> 6) + 1,
 				y2: (Math.floor(minY) >> 6) - 1
 			}
-			this._updateChunkField(chunk)
+			this._updateChunkField(chunk, { minX, maxX, minY, maxY })
 
 			this._emitSelection()
 		},
@@ -2447,19 +2645,27 @@ export default void (function (factory) {
 			this._map.fire("areaselection", { selection: null })
 		},
 
-		_updateVertexList: function (gameCoords, planeOffset) {
+		_updateVertexList: function (gameCoords, planeOffset, latlngs) {
+			const isOsrs = this._isOsrsMode()
 			const canDelete = gameCoords.length > 3
 			const existingRows = this._polyVertexList.children
+			const getDisplayXY = (i) => {
+				if (isOsrs && latlngs && latlngs[i]) {
+					return [Math.floor(latlngs[i].lng), Math.floor(latlngs[i].lat)]
+				}
+				return [Math.round(gameCoords[i].x + planeOffset), Math.round(gameCoords[i].y)]
+			}
 			if (existingRows.length === gameCoords.length) {
 				for (let i = 0; i < gameCoords.length; i++) {
 					const row = existingRows[i]
 					const inputs = row.querySelectorAll("input.area-num-input")
 					if (inputs.length >= 2) {
+						const [vx, vy] = getDisplayXY(i)
 						if (this._typingSkipField !== inputs[0]) {
-							inputs[0].value = Math.round(gameCoords[i].x + planeOffset)
+							inputs[0].value = vx
 						}
 						if (this._typingSkipField !== inputs[1]) {
-							inputs[1].value = Math.round(gameCoords[i].y)
+							inputs[1].value = vy
 						}
 					}
 					const delBtn = row.querySelector("button.area-vertex-del-btn")
@@ -2474,6 +2680,7 @@ export default void (function (factory) {
 			this._polyVertexList.innerHTML = ""
 
 			gameCoords.forEach((coord, i) => {
+				const [vx, vy] = getDisplayXY(i)
 				let row = L.DomUtil.create("div", "area-poly-vertex-row", this._polyVertexList)
 
 				let xLabel = L.DomUtil.create("span", "area-num-lbl", row)
@@ -2481,13 +2688,13 @@ export default void (function (factory) {
 
 				let xInput = L.DomUtil.create("input", "area-num-input", row)
 				xInput.setAttribute("type", "number")
-				xInput.value = Math.round(coord.x + planeOffset)
+				xInput.value = vx
 				xInput.dataset.index = i
 				xInput.dataset.axis = "x"
 
 				let yInput = L.DomUtil.create("input", "area-num-input", row)
 				yInput.setAttribute("type", "number")
-				yInput.value = Math.round(coord.y)
+				yInput.value = vy
 				yInput.dataset.index = i
 				yInput.dataset.axis = "y"
 
@@ -2527,16 +2734,23 @@ export default void (function (factory) {
 		_applyVertexCoord: function (idx, axis, val, fromTyping, inputEl) {
 			if (!this.poly || idx >= this.poly.vertices.length) return
 			let latlngs = this.poly.getVertexLatLngs()
-			let game = mapToGame(latlngs[idx])
-			let xOffset = this._getXOffset()
-
-			if (axis === "x") {
-				game.x = val - xOffset
+			let newLatLng
+			if (this._isOsrsMode()) {
+				const cur = latlngs[idx]
+				newLatLng =
+					axis === "x" ? L.latLng(cur.lat, val) : L.latLng(val, cur.lng)
 			} else {
-				game.y = val
-			}
+				let game = mapToGame(latlngs[idx])
+				let xOffset = this._getXOffset()
 
-			let newLatLng = gameToMap(game.x, game.y)
+				if (axis === "x") {
+					game.x = val - xOffset
+				} else {
+					game.y = val
+				}
+
+				newLatLng = gameToMap(game.x, game.y)
+			}
 			this._typingSkipField = fromTyping ? inputEl || document.activeElement : null
 			this.poly.vertices[idx].setLatLng(newLatLng).snapQuarter()
 			this.poly.setLatLngs(this.poly.vertices.map((v) => v.getLatLng()))
@@ -3422,11 +3636,20 @@ export default void (function (factory) {
 		},
 
 		_onGotoBox: function (e) {
-			let gc = e.gameCoords
-			let xOffset = this._getXOffset()
-			let nw = gameToMap(gc.x1 - xOffset, gc.y1)
-			let se = gameToMap(gc.x2 - xOffset, gc.y2)
-			let bounds = L.latLngBounds([nw, se])
+			let bounds
+			if (e.osrsTiles) {
+				let t = e.osrsTiles
+				bounds = L.latLngBounds([
+					[t.y1, t.x1],
+					[t.y2 + 1, t.x2 + 1]
+				])
+			} else {
+				let gc = e.gameCoords
+				let xOffset = this._getXOffset()
+				let nw = gameToMap(gc.x1 - xOffset, gc.y1)
+				let se = gameToMap(gc.x2 - xOffset, gc.y2)
+				bounds = L.latLngBounds([nw, se])
+			}
 
 			if (this._mode !== "box") this._switchMode("box")
 			this._cancelDrawing()

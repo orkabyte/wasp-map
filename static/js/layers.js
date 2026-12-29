@@ -1,6 +1,7 @@
 "use strict"
 import MD5 from "./MD5.js"
 import "./leaflet.js"
+import { normalizeCoordMode, normalizeOsrsFormat } from "./osrs-format.js"
 import "./plugins/leaflet.markerIcon.js"
 import "./plugins/leaflet.popup-builder.js"
 ;(function (factory) {
@@ -115,18 +116,24 @@ import "./plugins/leaflet.popup-builder.js"
 
 			try {
 				const savedVer = localStorage.getItem("waspMap.simbaVersion")
-				this._simbaVersion = savedVer === "2.0" ? "2.0" : "1.4"
+				this._simbaVersion = normalizeCoordMode(savedVer)
 			} catch {
 				this._simbaVersion = "1.4"
+			}
+			try {
+				const savedFmt = localStorage.getItem("waspMap.osrsFormat")
+				this._osrsFormat = normalizeOsrsFormat(savedFmt)
+			} catch {
+				this._osrsFormat = "plain"
 			}
 		},
 
 		getSimbaVersion: function () {
-			return this._simbaVersion === "2.0" ? "2.0" : "1.4"
+			return normalizeCoordMode(this._simbaVersion)
 		},
 
 		setSimbaVersion: function (version, source) {
-			const next = version === "2.0" ? "2.0" : "1.4"
+			const next = normalizeCoordMode(version)
 			if (this._simbaVersion === next) return next
 			this._simbaVersion = next
 			try {
@@ -135,6 +142,23 @@ import "./plugins/leaflet.popup-builder.js"
 				// Ignore storage errors
 			}
 			this.fire("simbaversionchange", { version: next, source: source || "2d" })
+			return next
+		},
+
+		getOsrsFormat: function () {
+			return normalizeOsrsFormat(this._osrsFormat)
+		},
+
+		setOsrsFormat: function (format, source) {
+			const next = normalizeOsrsFormat(format)
+			if (this._osrsFormat === next) return next
+			this._osrsFormat = next
+			try {
+				localStorage.setItem("waspMap.osrsFormat", next)
+			} catch {
+				// Ignore storage errors
+			}
+			this.fire("osrsformatchange", { format: next, source: source || "2d" })
 			return next
 		},
 
@@ -148,7 +172,15 @@ import "./plugins/leaflet.popup-builder.js"
 
 		tileToSimbaCoord: function (tileX, tileY, plane, version) {
 			const p = typeof plane === "number" ? plane : this.getPlane ? this.getPlane() : 0
-			const cfg = this.getSimbaCoordParams(version)
+			const ver = version || this.getSimbaVersion()
+			if (ver === "osrs") {
+				return {
+					x: Math.floor(tileX),
+					y: Math.floor(tileY),
+					plane: p
+				}
+			}
+			const cfg = this.getSimbaCoordParams(ver)
 			return {
 				x: Math.round(tileX * 4 - cfg.originX + cfg.planeXOffset * p),
 				y: Math.round(cfg.originY - tileY * 4)
@@ -157,7 +189,15 @@ import "./plugins/leaflet.popup-builder.js"
 
 		simbaCoordToTile: function (simbaX, simbaY, plane, version) {
 			const p = typeof plane === "number" ? plane : this.getPlane ? this.getPlane() : 0
-			const cfg = this.getSimbaCoordParams(version)
+			const ver = version || this.getSimbaVersion()
+			if (ver === "osrs") {
+				return {
+					x: simbaX,
+					y: simbaY,
+					plane: p
+				}
+			}
+			const cfg = this.getSimbaCoordParams(ver)
 			return {
 				x: (simbaX + cfg.originX - cfg.planeXOffset * p) / 4,
 				y: (cfg.originY - simbaY) / 4
